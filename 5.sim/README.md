@@ -1174,7 +1174,7 @@ make run RC=model SIM=janushdl                     # in JanusHDL; also make regr
 
 #### Drive and check
 
-The drivers, the 59 rules and their results: [openPCIE_BFM, drive and check](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md#drive-and-check).
+The drivers, the 60 rules and their results: [openPCIE_BFM, drive and check](https://github.com/chili-chips/openPCIE_BFM/blob/main/3.sw/a7rc/README.md#drive-and-check).
 
 #### On the serial line
 
