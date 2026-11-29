@@ -122,12 +122,18 @@ module phy_top
   // pcievhost endpoint, connected over a 16-bit PIPE, one lane per lane of
   // the hard macro (PCIE_LANES: 1 or 4, make SIM_LANES)
   //------------------------------------------------------------------
-  // What we transmit is what the model receives, and vice versa. Lane l is
-  // bits [16*l +: 16] (data) and [2*l +: 2] (K flags).
-  logic [16*PCIE_LANES-1:0] ep_rx_data;      // -> model
-  logic [ 2*PCIE_LANES-1:0] ep_rx_datak;
-  logic [16*PCIE_LANES-1:0] ep_tx_data;      // <- model
+  // What we transmit is what the model receives, and vice versa: one symbol
+  // per element (openPCIE_BFM_pkg), lane l in [2*l +: 2]. pipe_phy_core
+  // reports no Receiver Error to the model
+  openPCIE_BFM_pkg::vh_rx_sym_t [2*PCIE_LANES-1:0] ep_rx;      // -> model
+  openPCIE_BFM_pkg::vh_sym_t    [2*PCIE_LANES-1:0] ep_tx;      // <- model
+  logic [16*PCIE_LANES-1:0] ep_tx_data;   // ep_tx as words and K flags, for the monitor below
   logic [ 2*PCIE_LANES-1:0] ep_tx_datak;
+
+  for (genvar s = 0; s < 2 * PCIE_LANES; s++) begin : g_tx_view
+    assign ep_tx_data [8*s +: 8] = ep_tx[s].data;
+    assign ep_tx_datak[s]        = ep_tx[s].k;
+  end
 
   //------------------------------------------------------------------
   // The PHY: PIPE handshakes and electrical idle, for the hard macro's
@@ -172,10 +178,8 @@ module phy_top
     .rx_datak      (mac_rx_datak),
 
     .rcvr_present  (1'b1),
-    .host_rxdata   (ep_rx_data),
-    .host_rxdatak  (ep_rx_datak),
-    .host_txdata   (ep_tx_data),
-    .host_txdatak  (ep_tx_datak)
+    .host_rx       (ep_rx),
+    .host_tx       (ep_tx)
   );
 
   assign phy_rdy_n = ~phy_rdy;
@@ -201,8 +205,8 @@ module phy_top
   // make SIM_LANE_REVERSE=1: lane l of the hard macro goes to lane
   // PCIE_LANES-1-l of the endpoint, both ways (4.2.4.9.1). The dumps keep the
   // hard macro's lane order
-  logic [16*PCIE_LANES-1:0] ep_rx_data_m, ep_tx_data_m;   // the model's lanes
-  logic [ 2*PCIE_LANES-1:0] ep_rx_datak_m, ep_tx_datak_m;
+  openPCIE_BFM_pkg::vh_rx_sym_t [2*PCIE_LANES-1:0] ep_rx_m;   // the model's lanes
+  openPCIE_BFM_pkg::vh_sym_t    [2*PCIE_LANES-1:0] ep_tx_m;
 
   for (genvar l = 0; l < PCIE_LANES; l++) begin : g_rev
 `ifdef SIM_LANE_REVERSE
@@ -210,10 +214,8 @@ module phy_top
 `else
     localparam int M = l;
 `endif
-    assign ep_rx_data_m [16*M +: 16] = ep_rx_data [16*l +: 16];
-    assign ep_rx_datak_m[ 2*M +:  2] = ep_rx_datak[ 2*l +:  2];
-    assign ep_tx_data   [16*l +: 16] = ep_tx_data_m [16*M +: 16];
-    assign ep_tx_datak  [ 2*l +:  2] = ep_tx_datak_m[ 2*M +:  2];
+    assign ep_rx_m[2*M +: 2] = ep_rx  [2*l +: 2];
+    assign ep_tx  [2*l +: 2] = ep_tx_m[2*M +: 2];
   end
 
   // The model in our wrapper: the same link, plus its TLPs and DLLPs at the
@@ -229,11 +231,8 @@ module phy_top
     .nreset    (pipe_rst_n),
     .Gen2ClkSel(),       // the hard macro sets the rate (PIPETXRATE)
 
-    .RxData    (ep_rx_data_m),
-    .RxDataK   (ep_rx_datak_m),
-
-    .TxData    (ep_tx_data_m),
-    .TxDataK   (ep_tx_datak_m),
+    .Rx        (ep_rx_m),
+    .Tx        (ep_tx_m),
 
     .dll_clk   (pipe_clk),
 
@@ -252,14 +251,25 @@ module phy_top
 
   // All lanes of an x4 link, for the multi-lane decoders; dumped at x4 only
   // (tb.sv). At x1, lanes 1 to 3 are 0.
+  openPCIE_BFM_pkg::vh_sym_t [7:0] view_dn, view_up;   // four lanes' symbols
+
+  for (genvar s = 0; s < 8; s++) begin : g_view
+    if (s < 2 * PCIE_LANES) begin : g_used
+      assign view_dn[s] = ep_rx[s].sym;
+      assign view_up[s] = ep_tx[s];
+    end
+    else begin : g_unused
+      assign view_dn[s] = '0;
+      assign view_up[s] = '0;
+    end
+  end
+
   pipe_x4_view #(
     .DataWidth (16)
   ) u_x4 (
     .pclk (pipe_clk),
-    .dn   (64'(ep_rx_data)),
-    .dnk  ( 8'(ep_rx_datak)),
-    .up   (64'(ep_tx_data)),
-    .upk  ( 8'(ep_tx_datak))
+    .dn   (view_dn),
+    .up   (view_up)
   );
 
   //------------------------------------------------------------------

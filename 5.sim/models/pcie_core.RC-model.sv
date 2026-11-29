@@ -79,9 +79,14 @@ module pcie_core
   logic            rst_n;
   bit              rate_sel;    // Rate as a hard 0/1 for the symbol clock
   logic            rc_gen2;
-  logic [16*L-1:0] rc_tx_data,  rc_rx_data,  mac_tx_data,  mac_rx_data;
-  logic [ 2*L-1:0] rc_tx_datak, rc_rx_datak, mac_tx_datak, mac_rx_datak;
+  logic [16*L-1:0] mac_tx_data,  mac_rx_data;
+  logic [ 2*L-1:0] mac_tx_datak, mac_rx_datak;
+  // the RC model's link, one symbol per element; rc_rx with the GT's
+  // Receiver Errors (RxStatus 100, 111)
+  openPCIE_BFM_pkg::vh_sym_t    [2*L-1:0] rc_tx;
+  openPCIE_BFM_pkg::vh_rx_sym_t [2*L-1:0] rc_rx;
   logic [   L-1:0] mac_tx_elec_idle, mac_rx_valid, mac_rx_elec_idle;
+  logic [L-1:0][2:0] mac_rx_status;   // the GT's RxStatus, per lane
   logic [     1:0] powerdown;
   pipe_tx_ctrl_t   tx_ctrl_d, tx_ctrl_q;
   pipe_tx_lane_t   [L-1:0] tx_d, tx_q;
@@ -102,10 +107,8 @@ module pcie_core
     .gen2      (rate_sel),
     .nreset    (rst_n),
     .Gen2ClkSel(rc_gen2),
-    .RxData    (rc_rx_data),
-    .RxDataK   (rc_rx_datak),
-    .TxData    (rc_tx_data),
-    .TxDataK   (rc_tx_datak),
+    .Rx        (rc_rx),
+    .Tx        (rc_tx),
     .dll_clk   (pipe_clk),
     .pipe_dn_pclk (), .pipe_dn_data (), .pipe_dn_datak (),
     .pipe_up_pclk (), .pipe_up_data (), .pipe_up_datak (),
@@ -127,10 +130,8 @@ module pcie_core
     .rst_n        (rst_n),
     .link_up      (),
     .vh_gen2      (rc_gen2),
-    .vh_txdata    (rc_tx_data),
-    .vh_txdatak   (rc_tx_datak),
-    .vh_rxdata    (rc_rx_data),
-    .vh_rxdatak   (rc_rx_datak),
+    .vh_tx        (rc_tx),
+    .vh_rx        (rc_rx),
     .mac_reset    (tx_ctrl_d.reset),
     .powerdown    (powerdown),
     .rate         (tx_ctrl_d.rate),
@@ -139,7 +140,7 @@ module pcie_core
     .tx_data      (mac_tx_data),
     .tx_datak     (mac_tx_datak),
     .phy_status   (rx_q[0].phy_status),
-    .rx_status    (rx_q[0].status),
+    .rx_status    (mac_rx_status),
     .rx_valid     (mac_rx_valid),
     .rx_elec_idle (mac_rx_elec_idle),
     .rx_data      (mac_rx_data),
@@ -160,6 +161,7 @@ module pcie_core
     assign mac_rx_datak[ 2*l +:  2] = rx_q[l].char_is_k;
     assign mac_rx_valid[l]          = rx_q[l].valid;
     assign mac_rx_elec_idle[l]      = rx_q[l].elec_idle;
+    assign mac_rx_status[l]         = rx_q[l].status;
   end
 
   // the PIPE registers of pcie_core, one PCLK each way, held while the PHY is

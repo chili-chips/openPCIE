@@ -90,10 +90,10 @@ module tb;
 
   localparam int L = link_pkg::PCIE_LANES;   // make SIM_LANES: 1 or 4
 
-  bit   [16*L-1:0] rc_rx_data,  ep_rx_data;
-  bit   [ 2*L-1:0] rc_rx_datak, ep_rx_datak;
-  logic [16*L-1:0] rc_tx_data,  ep_tx_data;
-  logic [ 2*L-1:0] rc_tx_datak, ep_tx_datak;
+  // the link, one symbol per element (openPCIE_BFM_pkg), lane l in [2*l +: 2];
+  // what the models receive carries a PHY's Receiver Errors (none here)
+  openPCIE_BFM_pkg::vh_rx_sym_t [2*L-1:0] rc_rx, ep_rx;
+  openPCIE_BFM_pkg::vh_sym_t    [2*L-1:0] rc_tx, ep_tx;
 
 `ifdef SIM_PIPE_PHY
   // make PHY=core: the RC model is the MAC of a PIPE, through
@@ -104,8 +104,9 @@ module tb;
 // PCLK and both symbol clocks follow the RC model's Gen2 request at once
 // (rate_sel); the adapter's Rate only asks the PHY for its PhyStatus.
 // PHY=hm tests Rate driving PCLK
-  logic [16*L-1:0] p_tx_data,  p_rx_data,  ep_tx_q;
-  logic [ 2*L-1:0] p_tx_datak, p_rx_datak, ep_txk_q;
+  logic [16*L-1:0] p_tx_data,  p_rx_data;
+  logic [ 2*L-1:0] p_tx_datak, p_rx_datak;
+  openPCIE_BFM_pkg::vh_sym_t [2*L-1:0] ep_tx_q;
   logic [   L-1:0] p_tx_elec_idle, p_rx_valid, p_rx_elec_idle;
   logic [     1:0] p_powerdown;
   logic [     2:0] p_rx_status;
@@ -123,10 +124,8 @@ module tb;
     .rst_n        (nreset),
     .link_up      (),
     .vh_gen2      (rc_gen2),
-    .vh_txdata    (rc_tx_data),
-    .vh_txdatak   (rc_tx_datak),
-    .vh_rxdata    (rc_rx_data),
-    .vh_rxdatak   (rc_rx_datak),
+    .vh_tx        (rc_tx),
+    .vh_rx        (rc_rx),
     .mac_reset    (p_mac_reset),
     .powerdown    (p_powerdown),
     .rate         (p_rate),
@@ -135,7 +134,7 @@ module tb;
     .tx_data      (p_tx_data),
     .tx_datak     (p_tx_datak),
     .phy_status   (p_phy_status),
-    .rx_status    (p_rx_status),
+    .rx_status    ({L{p_rx_status}}),   // pipe_phy_core: one RxStatus for all lanes
     .rx_valid     (p_rx_valid),
     .rx_elec_idle (p_rx_elec_idle),
     .rx_data      (p_rx_data),
@@ -164,21 +163,13 @@ module tb;
     .rx_data      (p_rx_data),
     .rx_datak     (p_rx_datak),
     .rcvr_present (ep_nreset),
-    .host_rxdata  (ep_rx_data),
-    .host_rxdatak (ep_rx_datak),
-    .host_txdata  (ep_tx_q),
-    .host_txdatak (ep_txk_q)
+    .host_rx      (ep_rx),
+    .host_tx      (ep_tx_q)
   );
 
   always_ff @(posedge pclk or negedge nreset) begin
-    if (!nreset) begin
-      ep_tx_q  <= {2*L{NOSIG_SYM[7:0]}};
-      ep_txk_q <= '1;
-    end
-    else begin
-      ep_tx_q  <= ep_tx_data;
-      ep_txk_q <= ep_tx_datak;
-    end
+    if (!nreset) ep_tx_q <= {2*L{NOSIG_SYM}};
+    else         ep_tx_q <= ep_tx;
   end
 `else
   // the link is idle in reset (NOSIG with the K flag). make SIM_LANE_REVERSE=1:
@@ -191,12 +182,12 @@ module tb;
 `endif
     always_ff @(posedge pclk or negedge nreset) begin
       if (!nreset) begin
-        {rc_rx_data[16*l +: 16], rc_rx_datak[2*l +: 2]} <= {{2{NOSIG_SYM[7:0]}}, 2'b11};
-        {ep_rx_data[16*M +: 16], ep_rx_datak[2*M +: 2]} <= {{2{NOSIG_SYM[7:0]}}, 2'b11};
+        rc_rx[2*l +: 2] <= {2{1'b0, NOSIG_SYM}};
+        ep_rx[2*M +: 2] <= {2{1'b0, NOSIG_SYM}};
       end
-      else begin
-        {rc_rx_data[16*l +: 16], rc_rx_datak[2*l +: 2]} <= {ep_tx_data[16*M +: 16], ep_tx_datak[2*M +: 2]};
-        {ep_rx_data[16*M +: 16], ep_rx_datak[2*M +: 2]} <= {rc_tx_data[16*l +: 16], rc_tx_datak[2*l +: 2]};
+      else begin   // the plain link: err 0
+        rc_rx[2*l +: 2] <= {1'b0, ep_tx[2*M+1], 1'b0, ep_tx[2*M]};
+        ep_rx[2*M +: 2] <= {1'b0, rc_tx[2*l+1], 1'b0, rc_tx[2*l]};
       end
     end
   end
@@ -216,10 +207,8 @@ module tb;
     .gen2      (rate_sel),
     .nreset    (nreset),
     .Gen2ClkSel(rc_gen2),
-    .RxData    (rc_rx_data),
-    .RxDataK   (rc_rx_datak),
-    .TxData    (rc_tx_data),
-    .TxDataK   (rc_tx_datak),
+    .Rx        (rc_rx),
+    .Tx        (rc_tx),
     .dll_clk   (pclk),
     .pipe_dn_pclk (), .pipe_dn_data (), .pipe_dn_datak (),
     .pipe_up_pclk (), .pipe_up_data (), .pipe_up_datak (),
@@ -243,10 +232,8 @@ module tb;
     .gen2      (rate_sel),
     .nreset    (ep_nreset),
     .Gen2ClkSel(),
-    .RxData    (ep_rx_data),
-    .RxDataK   (ep_rx_datak),
-    .TxData    (ep_tx_data),
-    .TxDataK   (ep_tx_datak),
+    .Rx        (ep_rx),
+    .Tx        (ep_tx),
     .dll_clk   (pclk),
     .pipe_dn_pclk (), .pipe_dn_data (), .pipe_dn_datak (),
     .pipe_up_pclk (), .pipe_up_data (), .pipe_up_datak (),
