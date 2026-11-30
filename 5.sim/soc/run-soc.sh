@@ -14,7 +14,8 @@
 #         bash run-soc.sh all   the three
 # Prints the test's verdict line ("TEST PASSED"); exits 1 if any failed.
 # SOC_BUILD (default ~/.cache/openpcie/soc) is the build directory; the
-# waveform is $SOC_BUILD/<test>/tb_soc.fst.
+# waveform is $SOC_BUILD/<test>/tb_soc.fst. SOC_JOBS: the build jobs (default 0, every
+# core; run-regression.sh gives it its share).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$HERE/../.." && pwd)
@@ -31,8 +32,10 @@ case "${1:-}" in
   *) sed -n '8,15p' "$0"; exit 2 ;;
 esac
 
-# SOC_MUL_RTL: eduBOS5 multiplies in RTL, as Verilator has no DSP48E1 model
-verilator --binary --timing --trace-fst -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
+# SOC_MUL_RTL: eduBOS5 multiplies in RTL, as Verilator has no DSP48E1 model;
+# -j: verilate and compile on SOC_JOBS cores (default 0: every core;
+# Verilator's own default is one)
+verilator --binary -j "${SOC_JOBS:-0}" --timing --trace-fst -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
   --assert -DSOC_MUL_RTL --top-module tb_soc --Mdir "$B/obj" -o Vtb_soc \
   "$P/link_pkg.sv" "$P/pcie_pkg.sv" "$G/csr_pkg.sv" "$E/edubos5_pkg.sv" \
   "$P/axis_if.sv" "$P/cfg_if.sv" "$P/mem_if.sv" \
