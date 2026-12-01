@@ -335,7 +335,7 @@ run_ram() {
   bb || { skip ram "no Xilinx stubs"; return; }
   local syn="synth_xilinx -family xc7 -top $TOP"
   "$YOSYS" $YOSYS_ARGS -q -l ram.log -p "read_slang -D SYN_YOSYS_BUG -D PCIE_LANES=$LANES ${GEN:+-D PCIE_GEN=$GEN} $SL_DEFS --top $TOP -I $P -I src \
-      bb.sv $SV $SHIMS; hierarchy -check -top $TOP; proc; write_json ram.json; \
+      bb.sv $SV $SHIMS; hierarchy -check -top $TOP; proc; flatten; write_json ram.json; \
       $syn -run begin:map_memory; debug $syn -run map_memory:map_ffram" \
       >/dev/null 2>&1
   local rc=$?
