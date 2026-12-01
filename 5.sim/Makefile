@@ -84,7 +84,8 @@ REGRESS_QUIET     ?= 1
 REGRESS_DUMP      ?= none
 # make mutants: the checker against broken endpoints, MUTANT_JOBS at a time,
 # each in obj/mutants/<name>/; each must fail the rule it breaks (openPCIE_BFM
-# 4.build/mutants.py: 6 PL, 5 DL and 1 FC mutant of the endpoint model)
+# 4.build/mutants.py: 8 PL, 5 DL, 1 TL and 1 FC mutant of the endpoint model;
+# pl-idle-to is n/a here: it needs make IDLE_TO, which this Makefile does not pass)
 MUTANT_JOBS       ?= 3
 # make wavecrux RC=model SEED=N: that seed again with its waveform (DUMP_VCD, then
 # the FST), opened in WaveCrux at the checker's first violation (openPCIE_BFM 4.build/wavecrux.py;
