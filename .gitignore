@@ -117,3 +117,11 @@ output/
 # End-of-File
 #--------
 
+
+#--------
+# LintCrux
+#--------
+# generated inputs of run-lintcrux.sh
+/4.build/lintcrux_build/generated/
+# run-lintcrux.sh copies run-lint.verible here for Verible
+/2.rtl/0.common.opensource/.rules.verible_lint

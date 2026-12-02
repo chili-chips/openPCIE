@@ -1,0 +1,38 @@
+`verilator_config
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// Waivers of the verilator engine in run-lintcrux.sh, as run-lint.sh has them:
+// its waive.vlt and the verilator lines of run-lint-waivers.txt (see the
+// reasons there). Keep the two in step.
+
+// The black boxes and the UNIMACRO shims
+lint_off -file "*/lintcrux_build/generated/*"
+lint_off -file "*/hw_build.openXC7/unimacro_shim.v"
+
+// .PIN (/*LINT:OK*/) on an unused output: run-lint.sh's tags phase checks
+// that each empty pin is an output and carries the tag; an empty input is
+// slang's finding too
+lint_off -rule PINCONNECTEMPTY
+
+// No-connect signals
+lint_off -rule UNUSEDSIGNAL -file "*" -match "*'NC_*'"
+
+// Header and descriptor fields a block does not read, by name (RTL rules)
+lint_off -rule UNUSEDSIGNAL -file "*" -match "Bits of * are not used: '*_hdr_*'*"
+lint_off -rule UNUSEDSIGNAL -file "*" -match "Bits of * are not used: '*_dw?'*"
+lint_off -rule UNUSEDSIGNAL -file "*" -match "Bits of * are not used: '*_tuser'*"
+lint_off -rule UNUSEDSIGNAL -file "*/src/pcie/axis_if.sv" -match "Signal is not used: 'tkeep'"
+lint_off -rule UNUSEDSIGNAL -file "*/src/pcie/axis_if.sv" -match "Bits of signal are not used: 'tkeep'*"
+lint_off -rule UNUSEDSIGNAL -file "*/src/pcie/axis_if.sv" -match "Signal is not used: 'tuser'"
+lint_off -rule UNUSEDSIGNAL -file "*/src/pcie/pipe_if.sv" -match "Bits of signal are not used: 'tx_ctrl'*"
+lint_off -rule UNUSEDPARAM -file "*/src/pcie/pcie_pkg.sv" -match "Parameter is not used: 'TLP_TYPE_CPL'"
+lint_off -rule UNUSEDPARAM -file "*/src/pcie/pcie_pkg.sv" -match "Parameter is not used: 'TLP_TYPE_CFG'"
+
+// PeakRDL regblock output (generated)
+lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'decoded_err'"
+lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'is_valid_addr'"
+lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'is_valid_rw'"
+lint_off -rule MULTIDRIVEN -file "*/csr_build/generated-files/csr.sv" -match "*'field_combo'"
+lint_off -rule MULTIDRIVEN -file "*/csr_build/generated-files/csr.sv" -match "*'field_storage'"
