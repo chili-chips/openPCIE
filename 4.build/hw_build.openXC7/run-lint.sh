@@ -23,8 +23,9 @@
 #              pin and nothing else), so the flop can sit in the I/O tile; the
 #              GTP and clock pins are skipped, the slow pins (LEDs, PERST#)
 #              waived by name
-#   slang      read_slang -Wextra: strict IEEE parse, second opinion (read_slang
-#              has no --lint-only, that needs standalone slang)
+#   slang      read_slang -Wextra: strict IEEE parse and elaboration, second
+#              opinion; every error is a finding (read_slang has no
+#              --lint-only, that needs standalone slang)
 #   verible    Verible style rules (run-lint.verible): our case rule -- signals
 #              and ports lower case, constants UPPER case -- and Verible's defaults
 #   cdc        Vivado report_cdc: clock-domain crossings and their
@@ -184,10 +185,18 @@ failed() {  # $1 phase, $2 reason, $3 its log (default $W/<phase>.log)
   echo "-- $1: FAILED, $2"
 }
 
-# after found: a tool that exits non-zero must have reported something (waived
-# or not); a non-zero exit with nothing to show is the tool failing
-exit_check() {  # $1 phase, $2 exit status
-  if [ "$2" -ne 0 ] && [ ! -s "$1.all" ]; then failed "$1" "exit $2, nothing reported"; fi
+# after found: a tool that exits non-zero must show why. By default the
+# findings left after the waivers must hold an error (Verilator's %Error or a
+# "file:line[:col]: error:"): a waived warning never stands for a failed run.
+# "any" (Verible, which exits 1 on any rule violation, waived or not):
+# something must have been reported
+exit_check() {  # $1 phase, $2 exit status, $3 "any" (optional)
+  [ "$2" -eq 0 ] && return 0
+  if [ "${3:-}" = any ]; then
+    [ -s "$1.all" ] || failed "$1" "exit $2, nothing reported"
+  elif ! grep -q -E '^%Error|^error:|: ?error:' "$1.findings"; then
+    failed "$1" "exit $2, no unwaived error reported"
+  fi
 }
 
 # Xilinx primitive stubs, for the tags, Verilator, Yosys and slang phases
@@ -371,11 +380,17 @@ run_slang() {
   "$YOSYS" $YOSYS_ARGS -q -l slang.log -p "read_slang -D SYN_YOSYS_BUG -D PCIE_LANES=$LANES ${GEN:+-D PCIE_GEN=$GEN} $SL_DEFS --top $TOP -I $P -I src \
       -Wextra bb.sv $SV $SHIMS" >/dev/null 2>&1
   local rc=$?
-  # Yosys' built-in read_slang prints "file:line:col: warning:", the yosys-slang
-  # plugin (OSS CAD Suite, CI) prints "file:line: Warning:"; bring both to the
-  # first form so the waivers match either
-  found slang < <(sed -E 's/^([^ :]+:[0-9]+): Warning:/\1:0: warning:/; s/^([^ :]+:[0-9]+): Error:/\1:0: error:/' slang.log |
-                  grep -E 'warning:|error:')
+  # Yosys' built-in read_slang prints "file:line:col: warning:" and "error:",
+  # the yosys-slang plugin (OSS CAD Suite, CI) "file:line: Warning:", read_slang's
+  # elaboration errors "file:line: ERROR:" (or "Error:"): bring all to the first
+  # form, so the waivers match either and every error is a finding. A Yosys
+  # ERROR with no source line is one too ("Design elaboration failed" only sums
+  # up the errors above it)
+  found slang < <(sed -E 's/^([^ :]+:[0-9]+): Warning:/\1:0: warning:/;
+                          s/^([^ :]+:[0-9]+): (Error|ERROR):/\1:0: error:/;
+                          /^ERROR: Design elaboration failed/d;
+                          s/^ERROR: /yosys: error: /' slang.log |
+                  grep -E '^([^ ]+: )?(warning|error):')
   exit_check slang $rc
 }
 
@@ -386,7 +401,7 @@ run_verible() {
   local rc=$?
   [ $rc -le 1 ] || { failed verible "exit $rc"; return; }
   found verible < <(grep -E ':[0-9]+:[0-9]+' verible.log)
-  exit_check verible $rc
+  exit_check verible $rc any
 }
 
 # Vivado has its own XPM and UNIMACRO libraries, so no shims here. One
