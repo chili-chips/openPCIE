@@ -103,9 +103,11 @@ Every non-posted request checks the **Completion Status** (SC / UR / CRS / CA) o
 Configuration payloads are big-endian on this RC (register byte 0 in bits `[31:24]`), so config data goes through `bswap32()` and source values read as the spec prints them.
 
 ### 3. Self-Test & Debug Codes
-With `make PIO_BURST=1` (the [co-simulation](../5.sim/README.md)'s default; the board build is 0, as the AMD PIO endpoint answers only 1-DW requests) the self-test adds a **burst check**: 32 DW written in one Memory Write and read back in one Memory Read. RC-direct then runs the **throughput test** below.
+With `make PIO_BURST=1` (the [co-simulation](../5.sim/README.md)'s default; the board build is 0, as the AMD PIO endpoint answers only 1-DW requests) the self-test adds a **burst check**: 32 DW written in one Memory Write and read back in one Memory Read. RC-direct then runs the **throughput test** below. When the endpoint has a 32-bit memory BAR2 in the window, RC-direct runs both again there.
 
-The driver ends by writing a marker to `PCIE_RESULT`. Unlike `PCIE_TX_SEND`, this sends no TLP. On the board, PASS lights `led_link_up[3]`, and an ILA can watch every marker ([RTL Debug with ILA](../2.rtl/README.md#rtl-debug-with-ila)).
+**Example: openCologne-PCIE's BAR2 Burst PIO on the board.** Its GateMate endpoint serves BAR0 in firmware and BAR2 in hardware ([`pio_bar2`](https://github.com/chili-chips/openCologne-PCIE/blob/main/2.rtl/5.tlp/pio_bar2.sv), `PLUS_BAR2_BURSTPIO`). Build `RC-direct` with `make PIO_BURST=1`, load it and plug in the GateMate card: the firmware writes and reads 32 DW in one TLP each, then runs the throughput test, in BAR0, then in BAR2 (64 KB each, so BAR2 lands at `0x80010000`). PASS (`0x0000FACE`) means every burst came back as written; `0xBAD00004` means a burst or the throughput test failed. Each throughput report goes to its BAR at `+0x300`; the ILA shows it on the Tx side.
+
+The driver ends by writing a marker to `PCIE_RESULT`. Unlike `PCIE_TX_SEND`, this sends no TLP. On the board, PASS lights `led_link_up[3]`, and the logic analyzer can watch every marker ([On-chip debug](../2.rtl/README.md#on-chip-debug-fpgacapzero)).
 
 | Magic Number | Meaning |
 | :--- | :--- |

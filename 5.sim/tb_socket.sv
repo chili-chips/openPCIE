@@ -99,6 +99,7 @@ module tb;
       .user_clk   (),
       .core_rst_n (),
       .trn_link_up(),
+      .pl_ltssm_state(),
 
       .s_axis_tx(s_axis_tx),
       .m_axis_rx(m_axis_rx),

@@ -13,6 +13,8 @@ pass slang's checks (parameters in specify blocks). So the declarations are
 taken from Yosys's own cells_xtra.v / cells_sim.v and reduced to header, ports
 and parameters.
 
+A module the library marks (* keep *) (BSCANE2) keeps that mark.
+
 Two adjustments, both for upstream problems:
   * real-valued parameter defaults become strings -- sv-elab cannot pass a real
     to a primitive, not even an untouched default (povik/sv-elab#282). The RTL
@@ -35,14 +37,17 @@ DEFAULT_FIXES = {("IBUFDS_GTE2", "CLKSWING_CFG"): "2'b11"}
 
 
 def module_text(lib, name):
-    m = re.search(rf"^module\s+{name}\b.*?^endmodule\b", lib, re.S | re.M)
+    """The module, and whether the library marks it (* keep *): a primitive
+    whose outputs reach no port, such as BSCANE2 (the JTAG tap of a logic
+    analyzer), is otherwise removed before synth_xilinx loads the library"""
+    m = re.search(rf"^(\(\*[^\n]*\*\)\s*\n)?module\s+{name}\b.*?^endmodule\b", lib, re.S | re.M)
     if not m:
         raise SystemExit(f"gen_xilinx_bb: {name} not found in the Yosys library")
-    return m.group(0)
+    return m.group(0)[len(m.group(1) or ""):], bool(m.group(1) and "keep" in m.group(1))
 
 
 def stub(lib, name):
-    t = module_text(lib, name)
+    t, lib_keep = module_text(lib, name)
     t = re.sub(r"\bspecify\b.*?\bendspecify\b", "", t, flags=re.S)
     t = re.sub(r"//[^\n]*", "", t)
     t = re.sub(r"/\*.*?\*/", "", t, flags=re.S)
@@ -70,7 +75,8 @@ def stub(lib, name):
         if re.match(r"(parameter|input|output|inout)\b", s):
             keep.append("  " + s)
 
-    return "(* blackbox *)\n" + header.strip() + "\n" + "\n".join(keep) + "\nendmodule\n"
+    attr = "(* blackbox, keep *)" if lib_keep else "(* blackbox *)"
+    return attr + "\n" + header.strip() + "\n" + "\n".join(keep) + "\nendmodule\n"
 
 
 def main():

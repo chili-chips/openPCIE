@@ -50,7 +50,9 @@ module soc_top
 
     cfg_if.soc     cfg,        // status sideband from the PCIE core
 
-    output logic   fw_pass     // the firmware has reported PASS, for an LED
+    output logic   fw_pass,    // the firmware has reported PASS, for an LED
+    (* mark_debug = "true" *)
+    output logic [31:0] fw_result   // the firmware's result marker, for the logic analyzer (FCAPZ)
 );
 
   mem_if mem ();  // CPU memory bus
@@ -749,11 +751,10 @@ module soc_top
   assign csr_in.status.phy.tx_buf_avail.next   = cfg.tx_buf_avail;
 
   // ---- Firmware result: the marker the firmware writes when it stops ------
-  // mark_debug keeps the whole marker for a Vivado ILA (2.rtl/README.md,
-  // "RTL Debug with ILA"); the PASS compare drives an LED.
+  // An output for the logic analyzer (RC_opensource FCAPZ, 2.rtl/README.md
+  // "On-chip debug"); mark_debug keeps it for a Vivado ILA too. The PASS
+  // compare drives an LED.
   localparam logic [31:0] FW_RESULT_PASS = 32'h0000_FACE;
-
-  (* mark_debug = "true" *) logic [31:0] fw_result;
 
   assign fw_result       = csr_out.status.result.marker.value;
   assign fw_pass         = (fw_result == FW_RESULT_PASS);

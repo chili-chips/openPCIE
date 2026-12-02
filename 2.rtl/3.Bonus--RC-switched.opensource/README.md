@@ -90,7 +90,7 @@ Comparing the C with the AMD ROM dump:
 * Configuration payloads travel **big-endian**: register byte 0 is in bits `[31:24]` of the data dword. Both firmwares swap in `bswap32()`, so values read as the spec prints them (BAR `0x10000000`, not `0x00000010`).
 * The ROM writes `0x103F` to a memory-limit field where the firmware writes `0x1030`. Bits `[3:0]` of Memory Limit are read-only, so the switch gets the same value.
 
-Unlike the ROM, the firmware **probes each slot** and skips empty ones, so a partly populated backplane works. Every Completion Status is checked; config reads **and** writes answered with CRS are re-issued up to 100 times. The result goes to `PCIE_RESULT` (`status.result`, `0x3000_002C`), which sends no TLP; PASS lights `led_link_up[3]`, and an ILA can watch every marker ([RTL Debug with ILA](../README.md#rtl-debug-with-ila)):
+Unlike the ROM, the firmware **probes each slot** and skips empty ones, so a partly populated backplane works. Every Completion Status is checked; config reads **and** writes answered with CRS are re-issued up to 100 times. The result goes to `PCIE_RESULT` (`status.result`, `0x3000_002C`), which sends no TLP; PASS lights `led_link_up[3]`, and the logic analyzer can watch every marker ([On-chip debug](../README.md#on-chip-debug-fpgacapzero)):
 
 | Marker | Meaning |
 |---|---|

@@ -95,6 +95,19 @@ int main(void) {
     if (pcie_burst_test(test_addr + 0x40) != 0 || pcie_perf_test(test_addr) != 0) {
         halt(RESULT_BURST_FAILED);
     }
+
+    // The same in BAR2, when the endpoint has a 32-bit memory BAR2 placed in
+    // the window: openCologne-PCIE's Burst PIO, served in hardware, next to
+    // its firmware's BAR0 (PLUS_BAR2_BURSTPIO). A 64-bit BAR2 (the pcieVHost
+    // endpoint's, parked above 4 GB) is left out
+    uint32_t bar2 = cfg_read32_checked(1, 0, CFG_BAR0 + 8);
+
+    if ((bar2 & 0x7) == 0 && (bar2 & 0xFFFFFFF0) >= WINDOW_BASE) {
+        bar2 &= 0xFFFFFFF0;
+        if (pcie_burst_test(bar2 + 0x40) != 0 || pcie_perf_test(bar2) != 0) {
+            halt(RESULT_BURST_FAILED);
+        }
+    }
 #endif
     halt(RESULT_PASS);
 }

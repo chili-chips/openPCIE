@@ -40,7 +40,11 @@
 module RC_opensource
   import link_pkg::*;
   import pcie_pkg::*;
-(
+#(
+    // 1: the fpgacapZero logic analyzer on JTAG (BSCANE2 USER1), make FCAPZ=1
+    // in 4.build/hw_build.openXC7 (2.rtl/README.md, "On-chip debug")
+    parameter bit FCAPZ = 1'b0
+)(
     input  logic                  refclk_p,
     input  logic                  refclk_n,
 
@@ -61,6 +65,10 @@ module RC_opensource
   logic core_rst_n;
   logic trn_link_up;
   logic fw_pass;
+
+  // For the logic analyzer (FCAPZ) only
+  logic [31:0] fw_result;
+  logic [5:0]  pl_ltssm_state;
 
 
 
@@ -87,9 +95,10 @@ module RC_opensource
       .refclk_n (refclk_n),
       .perst_n  (perst_n),
 
-      .user_clk    (user_clk),
-      .core_rst_n  (core_rst_n),
-      .trn_link_up (trn_link_up),
+      .user_clk       (user_clk),
+      .core_rst_n     (core_rst_n),
+      .trn_link_up    (trn_link_up),
+      .pl_ltssm_state (pl_ltssm_state),
 
       .s_axis_tx (s_axis_tx),
       .m_axis_rx (m_axis_rx),
@@ -106,11 +115,56 @@ module RC_opensource
 
       .cfg (cfg),
 
-      .fw_pass (fw_pass)
+      .fw_pass   (fw_pass),
+      .fw_result (fw_result)
   );
 
   // LEDs are active low: [3] the firmware passed its self-test, [2] link up
   assign led_link_up = {~fw_pass, ~trn_link_up, 2'b11};
+
+  // ---- fpgacapZero logic analyzer (FCAPZ = 1) -----------------------------
+  // 48 bits x 1024 samples on user_clk, read over JTAG (BSCANE2 USER1).
+  // Probe map: 4.build/hw_build.openXC7/fcapz.prob. trigger_in is
+  // fw_result != 0: with the host's ext-trigger-mode AND and an edge trigger
+  // on fw_result, the capture fires when the firmware writes its result, not
+  // when a reset clears it. No reset of ours: the setup the host writes over
+  // JTAG survives PERST#, so arm first, then restart the link
+  generate
+    if (FCAPZ) begin : g_fcapz
+      logic [47:0] ela_probe;
+
+      assign ela_probe = {
+          1'b0,              // 47
+          fw_pass,           // 46
+          core_rst_n,        // 45
+          m_axis_rx.tlast,   // 44
+          m_axis_rx.tready,  // 43
+          m_axis_rx.tvalid,  // 42
+          s_axis_tx.tlast,   // 41
+          s_axis_tx.tready,  // 40
+          s_axis_tx.tvalid,  // 39
+          trn_link_up,       // 38
+          pl_ltssm_state,    // 37:32
+          fw_result          // 31:0
+      };
+
+      fcapz_ela_xilinx7 #(
+          .SAMPLE_W    (48),
+          .DEPTH       (1024),
+          .INPUT_PIPE  (1),  // probes registered first: off the user_clk critical paths
+          .EXT_TRIG_EN (1)
+      ) u_ela (
+          .sample_clk    (user_clk),
+          .sample_rst    (1'b0),
+          .probe_in      (ela_probe),
+          .trigger_in    (fw_result != 32'd0),
+          .trigger_out   (/*LINT:OK*/),
+          .armed_out     (/*LINT:OK*/),
+          .eio_probe_in  (1'b0),
+          .eio_probe_out (/*LINT:OK*/)
+      );
+    end
+  endgenerate
 
   assign clk_req     = 1'b0;
 

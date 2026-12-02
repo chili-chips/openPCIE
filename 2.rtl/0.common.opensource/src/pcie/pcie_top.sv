@@ -49,6 +49,7 @@ module pcie_top
     output logic                  user_clk,     // 62.5 / 125 / 250 MHz, from clk_rst_gen
     output logic                  core_rst_n,   // user_clk reset: low on PERST# or no data link
     output logic                  trn_link_up,  // data link up (TRNLNKUP), user_clk
+    output logic [5:0]            pl_ltssm_state,  // LTSSM state (PLLTSSMSTATE), user_clk, for the logic analyzer
 
     axis_if.slave                 s_axis_tx,    // TLPs from the SOC (tuser: pcie_tx_tuser_t)
     axis_if.master                m_axis_rx,    // TLPs to the SOC   (tuser: pcie_rx_tuser_t)
@@ -75,8 +76,6 @@ module pcie_top
   logic       pipe_txoutclk;
   logic       pipe_clk_sel;  // all lanes voted (gtp_wrapper)
 
-  logic [5:0] pl_ltssm_state_int;
-
   pipe_if pipe_mac ();  // 16-bit PIPE at the MAC
 
   logic rst125_n;  // from clk_rst_gen: PERST# or FPGA configuration
@@ -98,7 +97,7 @@ module pcie_top
   );
 
   phy_top u_phy_top (
-      .pl_ltssm_state (pl_ltssm_state_int),
+      .pl_ltssm_state (pl_ltssm_state),
       .pipe_mac       (pipe_mac),
 
       .pci_exp_txn (pci_exp_txn),
@@ -137,7 +136,7 @@ module pcie_top
 
       .cfg_msg_received_err_fatal (cfg.msg_err_fatal),
 
-      .pl_ltssm_state (pl_ltssm_state_int),
+      .pl_ltssm_state (pl_ltssm_state),
 
       .pipe_mac  (pipe_mac),
       .phy_rdy_n (phy_rdy_n),

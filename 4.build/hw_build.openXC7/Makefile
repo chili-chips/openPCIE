@@ -156,6 +156,17 @@ ifeq ($(filter 0 1,$(MUL)),)
     $(error MUL must be 0 or 1, got "$(MUL)")
 endif
 
+# FCAPZ=1: the fpgacapZero logic analyzer in the top (RC_opensource parameter
+# FCAPZ), read over JTAG: a Xilinx pod and Vivado's hw_server (2.rtl/README.md,
+# "On-chip debug"). Probe map: fcapz.prob. read_slang only. Default 0
+FCAPZ ?= 0
+ifeq ($(filter 0 1,$(FCAPZ)),)
+    $(error FCAPZ must be 0 or 1, got "$(FCAPZ)")
+endif
+ifeq ($(FCAPZ)$(FRONTEND),1sv2v)
+    $(error FCAPZ=1 needs FRONTEND=slang (the top parameter is set with read_slang -G))
+endif
+
 TOP        = RC_opensource
 COMMON_DIR = ../../2.rtl/0.common.opensource
 
@@ -218,7 +229,7 @@ comma     := ,
 OPT_SFX    = $(if $(TIMING_OPT),.topt$(subst $(comma),_,$(TIMING_OPT)))
 OUT_DIR   = build_artifacts
 WORK_ROOT = $(OUT_DIR)/work
-BUILD_SFX = $(CPU_SFX)$(if $(filter sv2v,$(FRONTEND)),.sv2v)$(if $(filter-out prjxray,$(ASSEMBLER)),.$(ASSEMBLER))$(if $(filter-out $(SEED_DEF),$(SEED)),.seed$(SEED))$(OPT_SFX)
+BUILD_SFX = $(CPU_SFX)$(if $(filter 1,$(FCAPZ)),.fcapz)$(if $(filter sv2v,$(FRONTEND)),.sv2v)$(if $(filter-out prjxray,$(ASSEMBLER)),.$(ASSEMBLER))$(if $(filter-out $(SEED_DEF),$(SEED)),.seed$(SEED))$(OPT_SFX)
 WORK      = $(WORK_ROOT)/$(LINK).$(VARIANT)$(BUILD_SFX)
 BIT_LINKS = x1g2 x4g1 x4g2
 BIT_DIR   = $(if $(BUILD_SFX)$(filter-out $(BIT_LINKS),$(LINK)),$(WORK),$(OUT_DIR))
@@ -249,7 +260,15 @@ FORCE:
 # Pure Verilog files -- these do not go through sv2v
 #
 PURE_V_FILES = \
-    unimacro_shim.v
+    unimacro_shim.v \
+    $(if $(filter 1,$(FCAPZ)),$(FCAPZ_V))
+
+# fpgacapZero's ELA (FCAPZ=1): the files its RTL integration guide lists for
+# fcapz_ela_xilinx7, vendored unmodified (src/fpgacapZero/README.md)
+FCAPZ_DIR = $(SRC_DIR)/fpgacapZero
+FCAPZ_V   = $(addprefix $(FCAPZ_DIR)/,fcapz_ela_xilinx7.v jtag_tap_xilinx7.v reset_sync.v \
+              jtag_pipe_iface.v jtag_reg_iface.v jtag_burst_read.v fcapz_regbus_mux.v \
+              fcapz_eio.v fcapz_ela.v trig_compare.v dpram.v)
 
 # SystemVerilog, ORDER MATTERS for sv2v:
 #   package -> interfaces -> modules -> soc -> top
@@ -317,7 +336,8 @@ help:
 	@echo " make ASSEMBLER=fpga-as  one-step assembler (writes RXCDR_CFG wrong, #41)"
 	@echo " make SEED=<n>        another nextpnr seed (default $(SEED_DEF))"
 	@echo " make TIMING_OPT=R[,N]  nextpnr's critical-path placement pass, R tiles, N rounds"
-	@echo "   Any non-default CPU, FRONTEND, ASSEMBLER, SEED or TIMING_OPT keeps its bitstream in"
+	@echo " make FCAPZ=1         with the fpgacapZero logic analyzer on JTAG (probe map fcapz.prob)"
+	@echo "   Any non-default CPU, FRONTEND, ASSEMBLER, SEED, TIMING_OPT or FCAPZ keeps its bitstream in"
 	@echo "   $(WORK_ROOT)/<build>/, so it never replaces a committed one."
 	@echo " make convert         sv2v conversion + splitting only (FRONTEND=sv2v)"
 	@echo " make check-env       verify the tools are present"
@@ -332,6 +352,7 @@ info:
 	@echo "LANES          : $(LANES)"
 	@echo "GEN            : $(GEN)  (user_clk $(USER_CLK_NS) ns)"
 	@echo "CPU            : $(CPU)"
+	@echo "FCAPZ          : $(FCAPZ)"
 	@echo "FRONTEND       : $(FRONTEND)"
 	@echo "BITSTREAM      : $(BIT_DIR)/$(BITFILE)"
 	@echo "WORK           : $(WORK)"
@@ -462,8 +483,9 @@ ifeq ($(FRONTEND),slang)
 # unknown module. SYN_YOSYS_BUG makes the RTL leave out what sv-elab cannot
 # take yet (real-valued primitive parameters, povik/sv-elab#282).
 XILINX_PRIMS = PCIE_2_1 GTPE2_CHANNEL GTPE2_COMMON MMCME2_ADV IBUFDS_GTE2 \
-               BUFG BUFGCTRL FDCE RAMB36E1 DSP48E1
-SLANG_DEFS   = -D SYN_YOSYS_BUG -D PCIE_LANES=$(LANES) -D PCIE_GEN=$(GEN) $(CPU_DEFS)
+               BUFG BUFGCTRL FDCE RAMB36E1 DSP48E1 BSCANE2
+SLANG_DEFS   = -D SYN_YOSYS_BUG -D PCIE_LANES=$(LANES) -D PCIE_GEN=$(GEN) $(CPU_DEFS) \
+               $(if $(filter 1,$(FCAPZ)),-G FCAPZ=1 -I $(FCAPZ_DIR))
 
 $(WORK)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(FIRMWARE) gen_xilinx_bb.py FORCE
 	@echo "================================================================"
@@ -522,10 +544,15 @@ $(CHIPDB)/$(PART).bin:
 # 5) PLACE & ROUTE (nextpnr-xilinx)
 # =============================================================================
 
-$(WORK)/top.fasm: $(WORK)/top.json $(CHIPDB)/$(PART).bin $(XDC_FILE)
+# FCAPZ=1: the board's XDC plus fcapz.xdc (the JTAG clock), as one file: the
+# nextpnr-xilinx shim takes a single --xdc
+PNR_XDC = $(if $(filter 1,$(FCAPZ)),$(WORK)/top.xdc,$(XDC_FILE))
+
+$(WORK)/top.fasm: $(WORK)/top.json $(CHIPDB)/$(PART).bin $(XDC_FILE) $(if $(filter 1,$(FCAPZ)),fcapz.xdc)
 	@echo "================================================================"
 	@echo " Place & Route (nextpnr-xilinx)"
 	@echo "================================================================"
+	@$(if $(filter 1,$(FCAPZ)),cat $(XDC_FILE) fcapz.xdc > $(PNR_XDC))
 	@# --timing-allow-fail is INTENTIONAL: a timing miss must not stop the build.
 	@# The achieved clocks are printed after P&R; x4 Gen2 misses its 250 MHz
 	@# user_clk because nextpnr cannot apply the eduBOS5 multicycle paths (#110).
@@ -536,7 +563,7 @@ $(WORK)/top.fasm: $(WORK)/top.json $(CHIPDB)/$(PART).bin $(XDC_FILE)
 	@# (always 0) is what gets seen and a real nextpnr crash passes as success.
 	@$(NEXTPNR_XILINX) \
 	    --chipdb $(CHIPDB)/$(PART).bin \
-	    --xdc $(XDC_FILE) \
+	    --xdc $(PNR_XDC) \
 	    --json $< \
 	    --fasm $@ \
 	    --write $(WORK)/top_routed.json \

@@ -43,6 +43,14 @@ precedence = "closest"
 SPDX-FileCopyrightText = "2004-2025 Simon Southwell"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
+# fpgacapZero (fcapz) v0.5.1, the JTAG logic analyzer: an unmodified copy of
+# its RTL. Our README.md there carries its own BSD header (precedence "closest").
+[[annotations]]
+path = ["2.rtl/0.common.opensource/src/fpgacapZero/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Leonardo Capossio"
+SPDX-License-Identifier = "Apache-2.0"
+
 # KiCad libraries vendored next to our own.
 [[annotations]]
 path = ["1.pcb/KiCad-library/EEZ-Kicad-libraries/**"]

@@ -9,7 +9,7 @@
 [![Firmware](https://badgen.net/github/checks/chili-chips/openPCIE/main/firmware?label=Firmware)](https://github.com/chili-chips/openPCIE/actions/workflows/firmware.yml)
 [![Sim:Pass](https://badgen.net/badge/Sim/Pass/green)](5.sim)
 [![WaveCrux:YES](https://badgen.net/badge/WaveCrux/YES/green)](https://wavecrux.app)
-[![fCAPZ:Yes](https://badgen.net/badge/fCAPZ/Yes/green)](2.rtl/README.md#fpgacapzero-instead-of-chipscope)
+[![fCAPZ:Yes](https://badgen.net/badge/fCAPZ/Yes/green)](2.rtl/README.md#on-chip-debug-fpgacapzero)
 [![Verilator:YES](https://badgen.net/badge/Verilator/YES/grey)](4.build/hw_build.openXC7/run-lint.sh)
 [![Icarus:YES](https://badgen.net/badge/Icarus/YES/grey)](2.rtl/0.common.opensource/src/CPU.eduBOS5/sim)
 [![XSIM:YES](https://badgen.net/badge/XSIM/YES/green)](5.sim)
@@ -350,7 +350,7 @@ Slot power is not enough to program or run the board. Feed 12 V through a 6-pin 
 - [PCIE Utils](https://mj.ucw.cz/sw/pciutils)
 - [Debug PCIE issues using 'lspci' and 'setpci'](https://adaptivesupport.amd.com/s/article/1148199?language=en_US)
 - Using [busybox (devmem)](0.doc/using-busybox-devmem-for-reg-access.txt) for register access
-- [fpgacapZero](https://github.com/lcapossio/fpgacapZero), open-source on-chip logic analyzer, our replacement for the closed-source ChipScope ILA ([2.rtl](2.rtl/README.md#fpgacapzero-instead-of-chipscope))
+- [fpgacapZero](https://github.com/lcapossio/fpgacapZero), open-source on-chip logic analyzer, our replacement for the closed-source ChipScope ILA ([2.rtl](2.rtl/README.md#on-chip-debug-fpgacapzero))
 
 #### Secondary References
 PCIE Protocol Analyzers

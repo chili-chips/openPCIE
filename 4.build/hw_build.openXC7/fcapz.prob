@@ -1,0 +1,19 @@
+{
+  "format": "fpgacapzero.probes.v1",
+  "core": "ela",
+  "sample_width": 48,
+  "sample_clock_hz": 125000000,
+  "probes": [
+    {"name": "fw_result", "width": 32, "lsb": 0},
+    {"name": "pl_ltssm_state", "width": 6, "lsb": 32},
+    {"name": "trn_link_up", "width": 1, "lsb": 38},
+    {"name": "tx_tvalid", "width": 1, "lsb": 39},
+    {"name": "tx_tready", "width": 1, "lsb": 40},
+    {"name": "tx_tlast", "width": 1, "lsb": 41},
+    {"name": "rx_tvalid", "width": 1, "lsb": 42},
+    {"name": "rx_tready", "width": 1, "lsb": 43},
+    {"name": "rx_tlast", "width": 1, "lsb": 44},
+    {"name": "core_rst_n", "width": 1, "lsb": 45},
+    {"name": "fw_pass", "width": 1, "lsb": 46}
+  ]
+}

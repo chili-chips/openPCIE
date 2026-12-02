@@ -146,7 +146,7 @@ Pin mapping for the `Acorn CLE-215+` on the `openPCIE Backplane`. Every design n
 
 > **Note:** The AMD XDC files in [`2.amd-rtl-with-Vivado-build`](../2.amd-rtl-with-Vivado-build) list all 4 `LOC`s, only the active one **uncommented**. The opensource designs carry only their active `LOC`s, in the per-variant lane XDC; the rest is shared in [`0.common.opensource/xdc`](0.common.opensource/xdc). Neither has GT pin constraints.
 
-4.  **Visual Debug (LEDs):** `led_link_up[3:0]` drives the 4 **User LEDs** (pins **G3, H3, G4, H4**), active low: `[2]` (G4) is `trn_link_up`, `[3]` (H4) lights when the firmware reports PASS ([RTL Debug with ILA](#rtl-debug-with-ila)); `[1:0]` stay off.
+4.  **Visual Debug (LEDs):** `led_link_up[3:0]` drives the 4 **User LEDs** (pins **G3, H3, G4, H4**), active low: `[2]` (G4) is `trn_link_up`, `[3]` (H4) lights when the firmware reports PASS ([On-chip debug](#on-chip-debug-fpgacapzero)); `[1:0]` stay off.
 
 
 ### Utilization and Timing Stats
@@ -212,19 +212,43 @@ IEEE 1800-2009 SystemVerilog. For the opensource RTL and the models that stand i
 - **Models follow the RTL:** a model keeps the ports, interfaces, structs, loops and names of the RTL it replaces.
 - **Formatting:** run [`run-format.sh`](../4.build/hw_build.openXC7/run-format.sh) last, after lint, before a commit. It puts every `if`, `else`, `always`, `for` and `initial` body in `begin` ... `end`, then runs `verible-verilog-format` with all alignment options set to `align`, `end` and `else` on separate lines, LF endings (flags in the script). A named parameter or port connection has at least one space before its `(`: `.NAME (signal)`. A `logic` declaration next to the `assign` that drives it: in a block of adjacent `logic` and `assign` lines the names share a column, and so do the `=`. A module port list is one alignment: the same direction, type, dimension, name and comment columns in every group of ports. An interface port has no direction: its type starts in the direction column, its name in the name column. Lines are at most 100 columns; wrap by hand. `--check` only lists unformatted files; the `Verible` GitHub Action runs it and the Verible lint.
 
-### RTL Debug with ILA
+### On-chip debug: fpgacapZero
 
-An Integrated Logic Analyzer (ILA) is the board's waveform: it captures signals inside the FPGA at speed, read out over JTAG.
+A logic analyzer inside the FPGA is the board's waveform viewer. Ours is [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz, Apache-2.0): plain Verilog, read over JTAG, so it builds with openXC7. Vivado's ChipScope ILA does not: it is closed and Vivado-only. The fcapz RTL is vendored, unmodified, in [`src/fpgacapZero`](0.common.opensource/src/fpgacapZero) (v0.5.1).
 
-The firmware ends by writing its result marker to `status.result` (`0x3000_002C`, values in [3.sw](../3.sw/README.md#3-self-test--debug-codes)); this sends no TLP. In [`soc_top.sv`](0.common.opensource/src/soc_top.sv) it drives `fw_result`, marked `mark_debug` so Vivado keeps it for an ILA. PASS (`0x0000FACE`) also lights `led_link_up[3]`, no debug core needed.
+The firmware ends by writing its result marker to `status.result` (`0x3000_002C`, values in [3.sw](../3.sw/README.md#3-self-test--debug-codes)). It sends no TLP. PASS (`0x0000FACE`) also lights `led_link_up[3]`, no analyzer needed. For anything else, capture it.
 
-With Vivado's ILA (ChipScope):
-1. Synthesize, then **Set Up Debug**: `fw_result` is already listed. Add more, e.g. the LTSSM state or the `s_axis_tx` / `m_axis_rx` streams, on `user_clk`.
-2. Trigger on `fw_result` not equal to 0, program the board, and run.
+**What it sees:** 48 bits, 1024 samples, on `user_clk`. The map is [`fcapz.prob`](../4.build/hw_build.openXC7/fcapz.prob):
 
-#### fpgacapZero instead of ChipScope
+| Bits | Signal |
+|---|---|
+| 31:0 | `fw_result`, the firmware's result marker |
+| 37:32 | `pl_ltssm_state`, the hard macro's LTSSM state |
+| 38 | `trn_link_up`, the data link is up |
+| 39-41, 42-44 | `s_axis_tx` and `m_axis_rx` `tvalid`, `tready`, `tlast` |
+| 45, 46 | `core_rst_n`, `fw_pass` |
 
-ChipScope is closed-source and Vivado-only; openXC7 has no such core. We use [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz, Apache-2.0) instead: vendor-agnostic logic-analyzer and I/O cores in Verilog and VHDL, with a 7-series JTAG (BSCANE2) wrapper, OpenOCD or Vivado's hw_server, and VCD export that opens in WaveCrux. An 8-bit, 1024-sample ELA (`fcapz_ela_xilinx7`) builds with openXC7 main to a bitstream (one BSCANE2, one RAMB18E1; checked 2026-11-26 in wireguard-fpga), not yet tried on this board.
+**Build:** `make FCAPZ=1` in [`4.build/hw_build.openXC7`](../4.build/hw_build.openXC7). It sets the top's parameter `FCAPZ` and adds one `BSCANE2` (JTAG USER1). The bitstream lands in `build_artifacts/work/x4g1.direct.fcapz/`; the committed ones stay without the analyzer. FCAPZ_COST
+
+**Capture** with the board's Xilinx JTAG pod:
+1. Start Vivado's `hw_server` (Vivado or the free Vivado Lab Edition), the pod plugged in: `hw_server -d`.
+2. Install the host tools: `pip install fpgacapzero==0.5.1`, the same version as the RTL.
+3. Program the board and check that the analyzer answers:
+   `fcapz --backend hw_server --port 3121 --tap xc7a200t --program top.x4g1.direct.bit probe`
+4. Arm it. It fires when the firmware writes its result (`fw_result` changes and is not 0):
+   ```bash
+   fcapz --backend hw_server --port 3121 --tap xc7a200t capture \
+     --probe-file 4.build/hw_build.openXC7/fcapz.prob \
+     --trigger-mode edge_detect --trigger-value 0 --trigger-mask 0xFFFFFFFF \
+     --ext-trigger-mode and --pretrigger 768 --posttrigger 255 \
+     --format vcd --out fw_result.vcd
+   ```
+   While it waits, restart the link with PERST#. The firmware runs again after link-up. The analyzer has no reset of ours, so its setup survives PERST#.
+5. Open `fw_result.vcd` in WaveCrux.
+
+`fcapz.prob` says 125 MHz, the x4 Gen1 `user_clk`. For x1 Gen2 add `--sample-clock-hz 62500000`. For other signals, change `ela_probe` in [`RC_opensource.sv`](0.common.opensource/src/RC_opensource.sv) and `fcapz.prob` together. The live web view is `fcapz-web` ([fcapz manual](https://github.com/lcapossio/fpgacapZero/blob/v0.5.1/docs/03_first_capture.md)).
+
+The Vivado ILA still works: `fw_result` is marked `mark_debug` in [`soc_top.sv`](0.common.opensource/src/soc_top.sv), so **Set Up Debug** lists it.
 
 ### References
 
