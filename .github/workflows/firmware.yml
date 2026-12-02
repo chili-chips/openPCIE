@@ -1,0 +1,126 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Firmware gate (3.sw), with the xPack riscv-none-elf-gcc the project uses:
+#   - build the shipped firmware (4.build/sw_build, default FW_OPT -Os -flto):
+#     RC-direct must equal the tracked firmware.hex byte for byte (the build
+#     is reproducible: .bin and .hex are; .elf is not, gcc names a temporary
+#     object at random), RC-switched must build. A difference is a stale image
+#   - build both variants at -O0 and -O2 too (scratch folders); all fit the
+#     8 KB RAM. Sizes in the log
+#   - firmware QA: every SOC test (5.sim/soc/run-soc.sh all, Verilator) at
+#     the default FW_OPT, -O2 and -O0. Each must pass at every level: a
+#     missing volatile, a timing assumption or undefined behaviour shows up
+#     as a different result at another -O level
+# Verilator: built from master at VERILATOR_REV, as in lint.yml (same cache).
+
+name: firmware
+
+on:
+  push:
+  pull_request:
+
+env:
+  XPACK_VERSION: 15.2.0-1
+  XPACK_SHA256: aaaa8060c914851a3e5ee1ba82cc3d6f80972f90638a05c6e823a37557a33758
+  VERILATOR_REV: v5.054-420-g1b3f232f   # git describe; built from its hash
+  VERILATOR_SHA: 1b3f232f
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache xPack riscv-none-elf-gcc
+        id: xpack-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/xpack-riscv-none-elf-gcc-${{ env.XPACK_VERSION }}
+          key: xpack-riscv-${{ runner.os }}-${{ env.XPACK_VERSION }}
+
+      - name: Install xPack riscv-none-elf-gcc ${{ env.XPACK_VERSION }}
+        if: steps.xpack-cache.outputs.cache-hit != 'true'
+        run: |
+          f=xpack-riscv-none-elf-gcc-$XPACK_VERSION-linux-x64.tar.gz
+          curl -sSfL -o "$RUNNER_TEMP/$f" \
+            "https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v$XPACK_VERSION/$f"
+          echo "$XPACK_SHA256  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$HOME"
+
+      - name: Cache Verilator
+        id: verilator-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/verilator
+          key: verilator-${{ runner.os }}-${{ env.VERILATOR_REV }}
+
+      - name: Build Verilator ${{ env.VERILATOR_REV }}
+        if: steps.verilator-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q autoconf flex bison help2man libfl-dev zlib1g-dev
+          git clone -q --filter=blob:none https://github.com/verilator/verilator.git "$RUNNER_TEMP/verilator-src"
+          cd "$RUNNER_TEMP/verilator-src"
+          git checkout -q "$VERILATOR_SHA"
+          autoconf
+          ./configure --prefix="$HOME/verilator"
+          make -j"$(nproc)"
+          make install
+
+      - name: Libraries for the FST trace (Verilator models link -llz4 -lz)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q liblz4-dev zlib1g-dev
+
+      - name: Tools on PATH
+        run: |
+          echo "$HOME/xpack-riscv-none-elf-gcc-$XPACK_VERSION/bin" >> "$GITHUB_PATH"
+          echo "$HOME/verilator/bin" >> "$GITHUB_PATH"
+
+      - name: Tool versions
+        run: |
+          riscv-none-elf-gcc --version | head -1
+          verilator --version
+          verilator --version | grep -q -- "$VERILATOR_REV"
+          python3 --version
+
+      - name: Build the shipped firmware (default FW_OPT)
+        run: |
+          make -C 4.build/sw_build VARIANT=switched OUT="$RUNNER_TEMP/fw/switched"
+          make -C 4.build/sw_build VARIANT=direct
+          riscv-none-elf-size 4.build/sw_build/firmware.elf "$RUNNER_TEMP/fw/switched/firmware.elf"
+
+      - name: Committed image is up to date
+        run: |
+          git diff --stat --exit-code -- 4.build/sw_build/firmware.hex ||
+            { echo "::error::stale firmware.hex: rebuild (make in 4.build/sw_build) and commit it"; exit 1; }
+
+      - name: Build at -O0 and -O2 (scratch)
+        if: ${{ !cancelled() }}
+        run: |
+          for o in -O0 -O2; do
+            for v in direct switched; do
+              d=$RUNNER_TEMP/fw$o/$v
+              make -s -C 4.build/sw_build VARIANT=$v FW_OPT=$o OUT="$d"
+              echo "$o $v:"
+              riscv-none-elf-size "$d/firmware.elf"
+            done
+          done
+
+      - name: SOC tests at the default FW_OPT, -O2 and -O0
+        if: ${{ !cancelled() }}
+        env:
+          SOC_BUILD: ${{ runner.temp }}/soc
+        run: |
+          fail=
+          for o in default -O2 -O0; do
+            echo "== FW_OPT=$o"
+            if [ $o = default ]; then
+              bash 5.sim/soc/run-soc.sh all || fail="$fail $o"
+            else
+              FW_OPT=$o bash 5.sim/soc/run-soc.sh all || fail="$fail $o"
+            fi
+          done
+          [ -z "$fail" ] || { echo "::error::SOC tests failed at FW_OPT:$fail"; exit 1; }

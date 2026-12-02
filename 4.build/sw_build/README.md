@@ -89,5 +89,9 @@ You do not run it by hand: `make` in [`5.sim`](../../5.sim) builds its own copy 
 - `-ffreestanding -nostdlib`: no libc, no crt0. `start.S` provides the reset vector, so it stays first on the command line.
 - `firmware.elf` differs on every rebuild: gcc embeds a randomly named temporary object for the `start.S` pass in the symbol table. `firmware.bin` and `firmware.hex`, the ones that matter, are stable.
 
+## CI
+
+[`firmware.yml`](../../.github/workflows/firmware.yml) builds both variants with xPack GCC 15.2.0-1 and fails if the RC-direct build differs from the tracked `firmware.hex`: rebuild and commit it with every firmware change. It also builds at `-O0` and `-O2`, and runs the SOC tests ([`5.sim/soc`](../../5.sim/soc/run-soc.sh)) at the default `FW_OPT`, `-O2` and `-O0`: each must pass at every level.
+
 -----------
 #### End-of-Document

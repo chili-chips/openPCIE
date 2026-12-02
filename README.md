@@ -6,6 +6,7 @@
 [![eduBOS5:Pass](https://badgen.net/badge/eduBOS5/Pass/green)](2.rtl/0.common.opensource/src/CPU.eduBOS5/README.md#riscv-formal-every-instruction-against-the-isa)
 [![Lint](https://badgen.net/github/checks/chili-chips/openPCIE/main/run-lint?label=Lint)](https://github.com/chili-chips/openPCIE/actions/workflows/lint.yml)
 [![Verible](https://badgen.net/github/checks/chili-chips/openPCIE/main/verible?label=Verible)](https://github.com/chili-chips/openPCIE/actions/workflows/verible.yml)
+[![Firmware](https://badgen.net/github/checks/chili-chips/openPCIE/main/firmware?label=Firmware)](https://github.com/chili-chips/openPCIE/actions/workflows/firmware.yml)
 [![Sim:Pass](https://badgen.net/badge/Sim/Pass/green)](5.sim)
 [![WaveCrux:YES](https://badgen.net/badge/WaveCrux/YES/green)](https://wavecrux.app)
 [![fCAPZ:Yes](https://badgen.net/badge/fCAPZ/Yes/green)](2.rtl/README.md#fpgacapzero-instead-of-chipscope)
