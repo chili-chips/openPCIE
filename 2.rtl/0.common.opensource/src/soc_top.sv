@@ -308,12 +308,12 @@ module soc_top
   // (module "csr", wrapped by soc_csr.sv). The register map is the address
   // table at the top of csr.rdl; the same layout as openCologne-PCIE's.
   // -------------------------------------------------------------------------
-  logic [31:0] bridge_rdat;
-  logic        bridge_rdy;
+  logic      [31:0] bridge_rdat;
+  logic             bridge_rdy;
 
   // PeakRDL-generated CSR ports (u_soc_csr below)
-  csr__in_t  csr_in;
-  csr__out_t csr_out;
+  csr__in_t         csr_in;
+  csr__out_t        csr_out;
 
   //=========================================================================
   // PeakRDL-generated CSR
@@ -353,9 +353,9 @@ module soc_top
   // of it. tready reaches only the FIFO, never a RAM address: at x4 Gen2's
   // 250 MHz, tready through the beat count and the address adder into the
   // RAM does not fit (2.2 ns over in Vivado, which then moved the RAM to LUTs).
-  localparam int TX_DW = 1024;  // csr.rdl: tx_payload entries
+  localparam int TX_DW = 1024;           // csr.rdl: tx_payload entries
   localparam int TX_AW = $clog2(TX_DW);
-  localparam int TX_FD = 4;  // FIFO entries; at most 3 are used
+  localparam int TX_FD = 4;              // FIFO entries; at most 3 are used
 
   typedef logic [TX_AW-1:0] tx_addr_t;
 
@@ -373,51 +373,51 @@ module soc_top
     logic                  last;  // [0]
   } tx_beat_t;
 
-  tx_fetch_e            f_state;
-  logic          [ 7:0] f_left;  // TLPs of the batch still to read, this one too
-  tx_addr_t             f_base;  // entry of the DW0 of the TLP being read
-  tx_addr_t             f_addr;  // entry of DW 2k of the next beat to read
-  pcie_tlp_dw0_t        f_dw0;
-  tlp_dws_t             f_dws;  // DWORDs in the TLP
-  tlp_words_t           f_beats;  // beats in the TLP: 18 within Max_Payload_Size, 514 at most
-  tlp_words_t           f_nb;  // the next beat to read
-  logic                 f_room;  // the FIFO takes one more read
-  logic                 f_rd;  // read beat f_nb now
-  logic                 f_rd_q;  // its two DWORDs are out of the RAM
+  tx_fetch_e f_state;
+  logic [7:0] f_left;  // TLPs of the batch still to read, this one too
+  tx_addr_t f_base;  // entry of the DW0 of the TLP being read
+  tx_addr_t f_addr;  // entry of DW 2k of the next beat to read
+  pcie_tlp_dw0_t f_dw0;
+  tlp_dws_t f_dws;  // DWORDs in the TLP
+  tlp_words_t f_beats;  // beats in the TLP: 18 within Max_Payload_Size, 514 at most
+  tlp_words_t f_nb;  // the next beat to read
+  logic f_room;  // the FIFO takes one more read
+  logic f_rd;  // read beat f_nb now
+  logic f_rd_q;  // its two DWORDs are out of the RAM
   logic [TRN_KEEP_W-1:0] f_keep;  // keep and last of the beat read now
-  logic                  f_last;
+  logic f_last;
   logic [TRN_KEEP_W-1:0] f_keep_q;
-  logic                  f_last_q;
-  logic                 tx_start;
-  logic                 tx_pl_we;
-  tx_addr_t             tx_pl_waddr;
-  tx_addr_t             tx_a_addr;  // port A: the CPU's write, else DW 2k
-  logic          [31:0] tx_pl_a_q;  // DW 2k of the beat read, a clock later
-  logic          [31:0] tx_pl_b_q;  // DW 2k+1
+  logic f_last_q;
+  logic tx_start;
+  logic tx_pl_we;
+  tx_addr_t tx_pl_waddr;
+  tx_addr_t tx_a_addr;  // port A: the CPU's write, else DW 2k
+  logic [31:0] tx_pl_a_q;  // DW 2k of the beat read, a clock later
+  logic [31:0] tx_pl_b_q;  // DW 2k+1
 
-  tx_beat_t             q[TX_FD];
-  logic          [ 1:0] q_wp;
-  logic          [ 1:0] q_rp;
-  logic          [ 2:0] q_cnt;
-  logic                 q_pop;
+  tx_beat_t q[TX_FD];
+  logic [1:0] q_wp;
+  logic [1:0] q_rp;
+  logic [2:0] q_cnt;
+  logic q_pop;
 
-  assign tx_start    = csr_out.tx.send.req & csr_out.tx.send.req_is_wr;  // no storage
+  assign tx_start = csr_out.tx.send.req & csr_out.tx.send.req_is_wr;  // no storage
 
   assign csr_in.tx.send.wr_ack = tx_start;
 
   // a read is issued only while the FIFO, with the read in flight, holds two
   // beats at most: then the beat it brings has a place
-  assign f_room      = (q_cnt + 3'(f_rd_q)) < 3'd3;
-  assign f_rd        = f_room & ((f_state == F_HDR) | ((f_state == F_BODY) & (f_nb < f_beats)));
+  assign f_room = (q_cnt + 3'(f_rd_q)) < 3'd3;
+  assign f_rd = f_room & ((f_state == F_HDR) | ((f_state == F_BODY) & (f_nb < f_beats)));
 
   // beat 0 has both DWORDs (every header has 3 or 4) and is never the last;
   // beat k has DW 2k+1 when the TLP is longer
   assign f_keep = ((f_state != F_BODY) | ({f_nb, 1'b1} < f_dws)) ? KEEP_ALL : KEEP_LO;
   assign f_last = (f_state == F_BODY) & (f_nb == f_beats - 11'd1);
 
-  assign tx_pl_we    = csr_out.tx_payload.req & csr_out.tx_payload.req_is_wr;
+  assign tx_pl_we = csr_out.tx_payload.req & csr_out.tx_payload.req_is_wr;
   assign tx_pl_waddr = csr_out.tx_payload.addr[TX_AW+1:2];
-  assign tx_a_addr   = tx_pl_we ? tx_pl_waddr : f_addr;
+  assign tx_a_addr = tx_pl_we ? tx_pl_waddr : f_addr;
 
   (* ram_style = "block" *) logic [31:0] tx_pl[TX_DW];
 
@@ -553,8 +553,7 @@ module soc_top
   // assert property, which Icarus does not support (iverilog#120)
   always @(posedge clk) begin : a_tx_max_payload
     if ((f_state == F_DEC) && tlp_has_data(f_dw0) && (tlp_length_dw(f_dw0) > 11'd32)) begin
-      $error("SOC_TX_CHECK: payload of %0d DWORDs, over Max_Payload_Size (32)",
-             tlp_length_dw(f_dw0));
+      $error("SOC_TX_CHECK: payload of %0d DWORDs > Max_Payload_Size (32)", tlp_length_dw(f_dw0));
     end
     if ((f_state == F_DEC) && (32'(f_base) + 32'(tlp_body_dw(f_dw0)) > 32'(TX_DW))) begin
       $error("SOC_TX_CHECK: the batch runs past tx_payload (%0d entries)", TX_DW);
@@ -577,41 +576,41 @@ module soc_top
   // Port A is the RX beat's write, else a read: the firmware's, else the
   // head's DW0 for its length. A read never meets a write, so the RAM needs
   // no read-first logic. A read an RX beat holds off waits a clock.
-  localparam int RX_DW = 1024;  // csr.rdl: rx_payload entries
+  localparam int RX_DW = 1024;           // csr.rdl: rx_payload entries
   localparam int RX_AW = $clog2(RX_DW);
-  localparam int RX_BW = RX_AW - 1;  // the ring in beats
+  localparam int RX_BW = RX_AW - 1;      // the ring in beats
 
   typedef logic [RX_AW-1:0] rx_addr_t;
   typedef logic [RX_BW-1:0] rx_beat_t;
 
-  rx_beat_t        rx_wp;  // the next beat to write
-  rx_beat_t        rx_rp;  // the head's first beat
-  rx_beat_t        rx_head_beats;  // the head's length, from its DW0
-  logic            rx_head_ok;  // the head is there: rx.valid
-  logic     [ 7:0] rx_tlps;  // whole TLPs in the ring, the head too
-  logic            rx_full;  // flopped: tready comes from it
-  rx_beat_t        rx_wp_nx;
-  rx_beat_t        rx_rp_nx;
-  rx_beat_t        rx_rp_free;  // the head's end: rx_rp once it is freed
-  logic            rx_free_now;
-  rx_addr_t        rx_ra_idx;  // the firmware read's entry in the RAM: a flop
-  logic            rx_beat;
-  logic            rx_last;  // the last beat of a TLP is written
-  logic            rx_free;  // the firmware frees the head
+  rx_beat_t             rx_wp;  // the next beat to write
+  rx_beat_t             rx_rp;  // the head's first beat
+  rx_beat_t             rx_head_beats;  // the head's length, from its DW0
+  logic                 rx_head_ok;  // the head is there: rx.valid
+  logic          [ 7:0] rx_tlps;  // whole TLPs in the ring, the head too
+  logic                 rx_full;  // flopped: tready comes from it
+  rx_beat_t             rx_wp_nx;
+  rx_beat_t             rx_rp_nx;
+  rx_beat_t             rx_rp_free;  // the head's end: rx_rp once it is freed
+  logic                 rx_free_now;
+  rx_addr_t             rx_ra_idx;  // the firmware read's entry in the RAM: a flop
+  logic                 rx_beat;
+  logic                 rx_last;  // the last beat of a TLP is written
+  logic                 rx_free;  // the firmware frees the head
 
-  logic            rx_pl_rd;  // the firmware's read, a one-clock request
-  logic            rx_rd_q;  // a firmware read taken, not yet served
-  rx_addr_t        rx_rd_idx;  // its entry in the head, kept while it waits
-  logic            rx_rd_now;
-  logic            rx_fetch_ok;  // the head's DW0 is to be read, from flops
-  logic            rx_fetch;  // read it now: no RX beat holds port A
-  logic            rx_fetch_q;  // its data is in rx_pl_q
-  logic            rx_fetch_q2;  // and now in rx_head_dw0
-  pcie_tlp_dw0_t   rx_head_dw0;  // the head's DW0: its length a clock later (250 MHz)
-  rx_addr_t        rx_ra;  // the read's entry in the RAM
-  rx_addr_t        rx_aaddr;  // port A
-  logic     [31:0] rx_pl_q;
-  logic            rx_pl_ack;
+  logic                 rx_pl_rd;  // the firmware's read, a one-clock request
+  logic                 rx_rd_q;  // a firmware read taken, not yet served
+  rx_addr_t             rx_rd_idx;  // its entry in the head, kept while it waits
+  logic                 rx_rd_now;
+  logic                 rx_fetch_ok;  // the head's DW0 is to be read, from flops
+  logic                 rx_fetch;  // read it now: no RX beat holds port A
+  logic                 rx_fetch_q;  // its data is in rx_pl_q
+  logic                 rx_fetch_q2;  // and now in rx_head_dw0
+  pcie_tlp_dw0_t        rx_head_dw0;  // the head's DW0: its length a clock later (250 MHz)
+  rx_addr_t             rx_ra;  // the read's entry in the RAM
+  rx_addr_t             rx_aaddr;  // port A
+  logic          [31:0] rx_pl_q;
+  logic                 rx_pl_ack;
 
   // an RX beat: DW 2k in the low half, an even entry; DW 2k+1, an odd one
   typedef struct packed {
@@ -625,27 +624,29 @@ module soc_top
   // The ring is full when one more beat would meet the head. The flag is a
   // flop, made from the next pointers: tready from the compare itself does
   // not fit 250 MHz into trn_rx (0.8 ns over in Vivado)
-  assign rx_wp_nx         = rx_wp + rx_beat_t'(rx_beat);
-  assign rx_free_now      = ~rx_fetch_q2 & rx_free;
-  assign rx_rp_free       = rx_rp + rx_head_beats;
-  assign rx_rp_nx         = rx_free_now ? rx_rp_free : rx_rp;
+  assign rx_wp_nx = rx_wp + rx_beat_t'(rx_beat);
+  assign rx_free_now = ~rx_fetch_q2 & rx_free;
+  assign rx_rp_free = rx_rp + rx_head_beats;
+  assign rx_rp_nx = rx_free_now ? rx_rp_free : rx_rp;
   assign m_axis_rx.tready = ~rx_full;
-  assign rx_beat          = m_axis_rx.tvalid & ~rx_full;
-  assign rx_last          = rx_beat & m_axis_rx.tlast;
+  assign rx_beat = m_axis_rx.tvalid & ~rx_full;
+  assign rx_last = rx_beat & m_axis_rx.tlast;
 
-  assign rx_pl_rd  = csr_out.rx_payload.req & ~csr_out.rx_payload.req_is_wr;
+  assign rx_pl_rd = csr_out.rx_payload.req & ~csr_out.rx_payload.req_is_wr;
   // A firmware read is taken into rx_rd_q and rx_rd_idx, and served from
   // them a clock later, or later still while RX beats hold port A: the CPU's
   // request decode never reaches the RAM address (250 MHz)
   assign rx_rd_now = rx_rd_q & ~rx_beat;
   assign rx_fetch_ok = ~rx_rd_q & ~rx_head_ok & ~rx_fetch_q & ~rx_fetch_q2 & (rx_tlps != 8'd0);
-  assign rx_fetch    = rx_fetch_ok & ~rx_beat;
+  assign rx_fetch = rx_fetch_ok & ~rx_beat;
   // the address picks from flops only; rx_beat, late, only in rx_aaddr
-  assign rx_ra     = rx_fetch_ok ? {rx_rp, 1'b0} : rx_ra_idx;
-  assign rx_aaddr  = rx_beat ? {rx_wp, 1'b0} : rx_ra;
+  assign rx_ra = rx_fetch_ok ? {rx_rp, 1'b0} : rx_ra_idx;
+  assign rx_aaddr = rx_beat ? {rx_wp, 1'b0} : rx_ra;
 
-  assign rx_free   = csr_out.rx.valid.req & csr_out.rx.valid.req_is_wr
-                   & csr_out.rx.valid.wr_data.valid & csr_out.rx.valid.wr_biten.valid
+  assign rx_free   = csr_out.rx.valid.req
+                   & csr_out.rx.valid.req_is_wr
+                   & csr_out.rx.valid.wr_data.valid
+                   & csr_out.rx.valid.wr_biten.valid
                    & rx_head_ok;
 
   // block RAM, as tx_pl: one RAMB36 each, not 512 LUT RAMs
@@ -699,11 +700,11 @@ module soc_top
       if (rx_pl_rd) begin
         rx_rd_idx <= csr_out.rx_payload.addr[RX_AW+1:2];
       end
-      rx_rd_q    <= rx_pl_rd | (rx_rd_q & rx_beat);
+      rx_rd_q     <= rx_pl_rd | (rx_rd_q & rx_beat);
       // its entry in the RAM, ready when it is served; the head does not
       // move under a read (the firmware frees it only after its reads)
-      rx_ra_idx  <= {rx_rp_nx, 1'b0} + (rx_pl_rd ? csr_out.rx_payload.addr[RX_AW+1:2] : rx_rd_idx);
-      rx_pl_ack  <= rx_rd_now;
+      rx_ra_idx   <= {rx_rp_nx, 1'b0} + (rx_pl_rd ? csr_out.rx_payload.addr[RX_AW+1:2] : rx_rd_idx);
+      rx_pl_ack   <= rx_rd_now;
 
       // the head: its length from its DW0, then freed by the firmware
       rx_fetch_q  <= rx_fetch;
@@ -754,17 +755,17 @@ module soc_top
 
   (* mark_debug = "true" *) logic [31:0] fw_result;
 
-  assign fw_result        = csr_out.status.result.marker.value;
-  assign fw_pass          = (fw_result == FW_RESULT_PASS);
+  assign fw_result       = csr_out.status.result.marker.value;
+  assign fw_pass         = (fw_result == FW_RESULT_PASS);
 
   // Per-packet transmit qualifiers of the hard macro (pcie_tx_tuser_t), none
   // of which this design uses. Left undriven they are X in simulation, and
   // the macro discards every TLP.
-  assign s_axis_tx.tuser  = '0;
+  assign s_axis_tx.tuser = '0;
 
-  assign mem.rdata = is_bridge ? bridge_rdat : ram_rdata;
+  assign mem.rdata       = is_bridge ? bridge_rdat : ram_rdata;
 
-  assign mem.ready = ram_ready | bridge_rdy;
+  assign mem.ready       = ram_ready | bridge_rdy;
 
 endmodule
 

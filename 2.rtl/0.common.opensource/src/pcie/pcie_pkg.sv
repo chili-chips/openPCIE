@@ -127,8 +127,8 @@ package pcie_pkg;
 
   // ---- TLP sizes, from DW0 (the same functions as openCologne-PCIE's tl_pkg)
   typedef logic [10:0] tlp_dw_cnt_t;  // payload DWs, 1 .. 1024
-  typedef logic [11:0] tlp_dws_t;     // the whole TLP in DWs: header, payload, digest
-  typedef logic [10:0] tlp_words_t;   // the whole TLP in 64-bit beats
+  typedef logic [11:0] tlp_dws_t;  // the whole TLP in DWs: header, payload, digest
+  typedef logic [10:0] tlp_words_t;  // the whole TLP in 64-bit beats
 
   function automatic logic tlp_has_data(input pcie_tlp_dw0_t hdr_dw0);
     return hdr_dw0.fmt[1];
