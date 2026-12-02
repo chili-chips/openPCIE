@@ -78,7 +78,7 @@ The same layout as openCologne-PCIE's EP firmware sees.
 | `PCIE_RX_VALID` | `0x30000020` | RW | 1 while a TLP waits in `rx_payload`; writing 1 frees it, and the next in the ring takes its place. |
 | `PCIE_ERR_STATUS` | `0x30000024` | RW1C | **Error Status:** a flag for a received fatal-error Message (bit 16). The `PCIE_2_1` hard block does not export its PCI Status register, so bits [15:0] read 0. |
 | `PCIE_PHY_STATUS` | `0x30000028` | R | `tx_busy` (bit 0) and the number of free hard-macro Tx buffers (bits [13:8]) - polled before every send (`wait_tx_ready()`). |
-| `PCIE_RESULT` | `0x3000002C` | RW | **Result marker** the firmware writes when it stops (table below). Sends nothing; drives the PASS LED and an ILA probe. |
+| `PCIE_RESULT` | `0x3000002C` | RW | **Result marker** the firmware writes when it stops (table below). Sends nothing; drives the PASS LED and a logic-analyzer probe. |
 | `PCIE_RX_PAYLOAD(i)` | `0x30001000` + 4i | R | DW i of the TLP at the head of the RX ring, header first (1024 entries). |
 | `PCIE_TX_PAYLOAD(i)` | `0x30002000` + 4i | W | DW i of the TLPs to send, back to back from entry 0, header first (1024 entries). |
 
@@ -105,7 +105,7 @@ Configuration payloads are big-endian on this RC (register byte 0 in bits `[31:2
 ### 3. Self-Test & Debug Codes
 With `make PIO_BURST=1` (the [co-simulation](../5.sim/README.md)'s default; the board build is 0, as the AMD PIO endpoint answers only 1-DW requests) the self-test adds a **burst check**: 32 DW written in one Memory Write and read back in one Memory Read. RC-direct then runs the **throughput test** below. When the endpoint has a 32-bit memory BAR2 in the window, RC-direct runs both again there.
 
-**Example: openCologne-PCIE's BAR2 Burst PIO on the board.** Its GateMate endpoint serves BAR0 in firmware and BAR2 in hardware ([`pio_bar2`](https://github.com/chili-chips/openCologne-PCIE/blob/main/2.rtl/5.tlp/pio_bar2.sv), `PLUS_BAR2_BURSTPIO`). Build `RC-direct` with `make PIO_BURST=1`, load it and plug in the GateMate card: the firmware writes and reads 32 DW in one TLP each, then runs the throughput test, in BAR0, then in BAR2 (64 KB each, so BAR2 lands at `0x80010000`). PASS (`0x0000FACE`) means every burst came back as written; `0xBAD00004` means a burst or the throughput test failed. Each throughput report goes to its BAR at `+0x300`; the ILA shows it on the Tx side.
+**Example: openCologne-PCIE's BAR2 Burst PIO on the board.** Its GateMate endpoint serves BAR0 in firmware and BAR2 in hardware ([`pio_bar2`](https://github.com/chili-chips/openCologne-PCIE/blob/main/2.rtl/5.tlp/pio_bar2.sv), `PLUS_BAR2_BURSTPIO`). Build `RC-direct` with `make PIO_BURST=1`, load it and plug in the GateMate card: the firmware writes and reads 32 DW in one TLP each, then runs the throughput test, in BAR0, then in BAR2 (64 KB each, so BAR2 lands at `0x80010000`). PASS (`0x0000FACE`) means every burst came back as written; `0xBAD00004` means a burst or the throughput test failed. Each throughput report goes to its BAR at `+0x300`.
 
 The driver ends by writing a marker to `PCIE_RESULT`. Unlike `PCIE_TX_SEND`, this sends no TLP. On the board, PASS lights `led_link_up[3]`, and the logic analyzer can watch every marker ([On-chip debug](../2.rtl/README.md#on-chip-debug-fpgacapzero)).
 

@@ -43,6 +43,10 @@
 # No-connect signals (step 3): unused by design, so every NC_ name is waived
 verilator ^%Warning-UNUSEDSIGNAL: .*'NC_[A-Za-z0-9_]+'
 
+# The logic analyzer's probes (RC_opensource): read only in its generate branch,
+# FCAPZ=1 (make FCAPZ=1); the lint runs the default top, FCAPZ=0
+verilator ^%Warning-UNUSEDSIGNAL: src/RC_opensource\.sv:[0-9]+:[0-9]+: Signal is not used: '(fw_result|pl_ltssm_state)'$
+
 # PeakRDL passthrough cpuif: stall and error outputs are always generated; our
 # mem bus has no stall or error path (reviewed 2026-10-12)
 verilator ^%Warning-PINCONNECTEMPTY: src/soc_csr\.sv:[0-9]+:[0-9]+: .*'s_cpuif_(req_stall_wr|req_stall_rd|rd_err|wr_err)'$

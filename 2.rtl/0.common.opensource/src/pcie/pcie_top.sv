@@ -46,18 +46,18 @@ module pcie_top
     input  logic [PCIE_LANES-1:0] pci_exp_rxn,
 
 
-    output logic                  user_clk,     // 62.5 / 125 / 250 MHz, from clk_rst_gen
-    output logic                  core_rst_n,   // user_clk reset: low on PERST# or no data link
-    output logic                  trn_link_up,  // data link up (TRNLNKUP), user_clk
-    output logic [5:0]            pl_ltssm_state,  // LTSSM state (PLLTSSMSTATE), user_clk, for the logic analyzer
+    output logic                  user_clk,        // 62.5 / 125 / 250 MHz, from clk_rst_gen
+    output logic                  core_rst_n,      // user_clk reset: low on PERST# or no data link
+    output logic                  trn_link_up,     // data link up (TRNLNKUP), user_clk
+    output logic [5:0]            pl_ltssm_state,  // LTSSM state (PLLTSSMSTATE), for the analyzer
 
-    axis_if.slave                 s_axis_tx,    // TLPs from the SOC (tuser: pcie_tx_tuser_t)
-    axis_if.master                m_axis_rx,    // TLPs to the SOC   (tuser: pcie_rx_tuser_t)
+    axis_if.slave                 s_axis_tx,       // TLPs from the SOC (tuser: pcie_tx_tuser_t)
+    axis_if.master                m_axis_rx,       // TLPs to the SOC   (tuser: pcie_rx_tuser_t)
 
-    cfg_if.core                   cfg,          // status sideband to the SOC
+    cfg_if.core                   cfg,             // status sideband to the SOC
 
-    input  logic                  refclk_p,     // 100 MHz PCIE REFCLK+
-    input  logic                  refclk_n,     // REFCLK-
+    input  logic                  refclk_p,        // 100 MHz PCIE REFCLK+
+    input  logic                  refclk_n,        // REFCLK-
     input  logic                  perst_n
 );
 
@@ -75,6 +75,8 @@ module pcie_top
 
   logic       pipe_txoutclk;
   logic       pipe_clk_sel;  // all lanes voted (gtp_wrapper)
+
+  logic [5:0] pl_ltssm_state_int;  // the name the test bench and its WaveCrux sessions use
 
   pipe_if pipe_mac ();  // 16-bit PIPE at the MAC
 
@@ -97,7 +99,7 @@ module pcie_top
   );
 
   phy_top u_phy_top (
-      .pl_ltssm_state (pl_ltssm_state),
+      .pl_ltssm_state (pl_ltssm_state_int),
       .pipe_mac       (pipe_mac),
 
       .pci_exp_txn (pci_exp_txn),
@@ -136,7 +138,7 @@ module pcie_top
 
       .cfg_msg_received_err_fatal (cfg.msg_err_fatal),
 
-      .pl_ltssm_state (pl_ltssm_state),
+      .pl_ltssm_state (pl_ltssm_state_int),
 
       .pipe_mac  (pipe_mac),
       .phy_rdy_n (phy_rdy_n),
@@ -156,6 +158,8 @@ module pcie_top
       core_rst_n <= trn_link_up;
     end
   end
+
+  assign pl_ltssm_state = pl_ltssm_state_int;
 
 endmodule
 // -----------------------------------------------------------------------------

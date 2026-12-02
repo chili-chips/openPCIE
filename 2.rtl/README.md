@@ -228,13 +228,15 @@ The firmware ends by writing its result marker to `status.result` (`0x3000_002C`
 | 39-41, 42-44 | `s_axis_tx` and `m_axis_rx` `tvalid`, `tready`, `tlast` |
 | 45, 46 | `core_rst_n`, `fw_pass` |
 
-**Build:** `make FCAPZ=1` in [`4.build/hw_build.openXC7`](../4.build/hw_build.openXC7). It sets the top's parameter `FCAPZ` and adds one `BSCANE2` (JTAG USER1). The bitstream lands in `build_artifacts/work/x4g1.direct.fcapz/`; the committed ones stay without the analyzer. FCAPZ_COST
+**Build:** `make FCAPZ=1 SEED=1` in [`4.build/hw_build.openXC7`](../4.build/hw_build.openXC7). It sets the top's parameter `FCAPZ` and adds one `BSCANE2` (JTAG USER1). The bitstream lands in `build_artifacts/work/x4g1.direct.fcapz.seed1/`; the committed ones stay without the analyzer.
+
+**Cost** (x4 Gen1, openXC7 main, 2026-12-02): +1,939 LUTs, +1,658 flip-flops, 3 `RAMB18E1`, one BUFG. `user_clk` keeps 141-150 MHz (125 needed), the JTAG clock about 100 MHz. The 250 MHz `pipe_clk` of the GTPs becomes seed-sensitive: `SEED=1` passes (287 MHz), seeds 2 and 3 miss (230 and 239 MHz). Hence `SEED=1`.
 
 **Capture** with the board's Xilinx JTAG pod:
 1. Start Vivado's `hw_server` (Vivado or the free Vivado Lab Edition), the pod plugged in: `hw_server -d`.
 2. Install the host tools: `pip install fpgacapzero==0.5.1`, the same version as the RTL.
 3. Program the board and check that the analyzer answers:
-   `fcapz --backend hw_server --port 3121 --tap xc7a200t --program top.x4g1.direct.bit probe`
+   `fcapz --backend hw_server --port 3121 --tap xc7a200t --program build_artifacts/work/x4g1.direct.fcapz.seed1/top.x4g1.direct.bit probe`
 4. Arm it. It fires when the firmware writes its result (`fw_result` changes and is not 0):
    ```bash
    fcapz --backend hw_server --port 3121 --tap xc7a200t capture \

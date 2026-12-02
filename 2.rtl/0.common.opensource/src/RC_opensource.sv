@@ -44,7 +44,7 @@ module RC_opensource
     // 1: the fpgacapZero logic analyzer on JTAG (BSCANE2 USER1), make FCAPZ=1
     // in 4.build/hw_build.openXC7 (2.rtl/README.md, "On-chip debug")
     parameter bit FCAPZ = 1'b0
-)(
+) (
     input  logic                  refclk_p,
     input  logic                  refclk_n,
 
@@ -61,14 +61,14 @@ module RC_opensource
 );
 
 
-  logic user_clk;
-  logic core_rst_n;
-  logic trn_link_up;
-  logic fw_pass;
+  logic        user_clk;
+  logic        core_rst_n;
+  logic        trn_link_up;
+  logic        fw_pass;
 
   // For the logic analyzer (FCAPZ) only
   logic [31:0] fw_result;
-  logic [5:0]  pl_ltssm_state;
+  logic [ 5:0] pl_ltssm_state;
 
 
 
@@ -132,41 +132,47 @@ module RC_opensource
   generate
     if (FCAPZ) begin : g_fcapz
       logic [47:0] ela_probe;
+      logic        NC_trigger_out;  // the ELA's unused outputs
+      logic        NC_armed_out;
+      logic        NC_eio_probe_out;
+      logic        ela_trigger;  // the firmware has written its result
+
+      assign ela_trigger = (fw_result != 32'd0);
 
       assign ela_probe = {
-          1'b0,              // 47
-          fw_pass,           // 46
-          core_rst_n,        // 45
-          m_axis_rx.tlast,   // 44
-          m_axis_rx.tready,  // 43
-          m_axis_rx.tvalid,  // 42
-          s_axis_tx.tlast,   // 41
-          s_axis_tx.tready,  // 40
-          s_axis_tx.tvalid,  // 39
-          trn_link_up,       // 38
-          pl_ltssm_state,    // 37:32
-          fw_result          // 31:0
+        1'b0,  // 47
+        fw_pass,  // 46
+        core_rst_n,  // 45
+        m_axis_rx.tlast,  // 44
+        m_axis_rx.tready,  // 43
+        m_axis_rx.tvalid,  // 42
+        s_axis_tx.tlast,  // 41
+        s_axis_tx.tready,  // 40
+        s_axis_tx.tvalid,  // 39
+        trn_link_up,  // 38
+        pl_ltssm_state,  // 37:32
+        fw_result  // 31:0
       };
 
       fcapz_ela_xilinx7 #(
           .SAMPLE_W    (48),
           .DEPTH       (1024),
-          .INPUT_PIPE  (1),  // probes registered first: off the user_clk critical paths
+          .INPUT_PIPE  (1),     // probes registered first: off the user_clk critical paths
           .EXT_TRIG_EN (1)
       ) u_ela (
           .sample_clk    (user_clk),
           .sample_rst    (1'b0),
           .probe_in      (ela_probe),
-          .trigger_in    (fw_result != 32'd0),
-          .trigger_out   (/*LINT:OK*/),
-          .armed_out     (/*LINT:OK*/),
+          .trigger_in    (ela_trigger),
+          .trigger_out   (NC_trigger_out),
+          .armed_out     (NC_armed_out),
           .eio_probe_in  (1'b0),
-          .eio_probe_out (/*LINT:OK*/)
+          .eio_probe_out (NC_eio_probe_out)
       );
     end
   endgenerate
 
-  assign clk_req     = 1'b0;
+  assign clk_req = 1'b0;
 
 endmodule
 // -----------------------------------------------------------------------------
