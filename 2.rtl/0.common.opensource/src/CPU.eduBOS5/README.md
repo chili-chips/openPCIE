@@ -48,6 +48,8 @@ Cycles per instruction (`EN_WAIT4REGS` selects the pipeline):
 
 The 3-stage is built for Fmax: `FETCH_INSTR` fetches `pc + 1`, so the RAM address never waits for the ALU, and a jump refetches from its target (`FETCH_TARGET`, 1 cycle); the ALU registers the shift result, like add and sub. The 2-stage has neither.
 
+Both take the `jal`/`jalr` return address from a register (`link_pc`, 30 flops), not from `pc + 4` in the write clock: no adder before the register file write, no extra clock. A Gowin GW2A design at 108 MHz needed it.
+
 eduBOS5 registers `dmem_vld`, so a load requests in `WAIT_DATA`; the SOC adds one `WAIT_DATA` cycle (SOC figures measured on the RTL). Stores do not wait (`STORE_WAITS_RDY=0`: default, and the openPCIE SOC). With `STORE_WAITS_RDY=1`, each clock without `dmem_rdy` adds one.
 
 The rv32 ISS models both (`-V EDUBOS5STG2`, `-V EDUBOS5STG3`, see [5.sim](../../../../5.sim/README.md)).
@@ -62,8 +64,8 @@ The rv32 ISS models both (`-V EDUBOS5STG2`, `-V EDUBOS5STG3`, see [5.sim](../../
 | Icarus Verilog + sv2v | 13.0, v0.0.13 | 4-state power-up; RV32M test, also with the DSP48E1 primitive (14.0) | [`sim/run-power-up.sh`](sim/run-power-up.sh), [`sim/run-muldiv.sh`](sim/run-muldiv.sh) |
 | Verible | v0.0-4302-gc6b29d62 | style lint, format | `run-lint.sh`, `run-format.sh` |
 | Yosys + slang (`read_slang`), openXC7 v1.0.0 | 0.69 | lint; equivalence (LEQ): an RTL change keeps behaviour | `run-lint.sh`, `run-leq.sh` |
-| ABC `pdr` (`yosys-abc`) | 1.01, in Yosys 0.69 | the static multicycle proof, unbounded | [`formal/run-mcp-formal.sh`](formal/run-mcp-formal.sh) |
-| ABC `bmc3` (`yosys-abc`) | 1.01, in Yosys 0.69 | bounded runs: the negative tests, the miter | [`formal/run-mcp-formal.sh`](formal/run-mcp-formal.sh) |
+| Yosys `sat` (k-induction) | 0.71+134 | the static multicycle proof, unbounded | [`formal/run-mcp-formal.sh`](formal/run-mcp-formal.sh) |
+| ABC `bmc3`, `pdr` (`yosys-abc`) | 1.01, in Yosys 0.69 | the miter; bounded runs | [`formal/run-mcp-formal.sh`](formal/run-mcp-formal.sh) |
 | Vivado | 2026.1 | timing with the multicycle constraint; Fmax, area | [`edubos5.3STG-ONLY.mcp.tcl`](edubos5.3STG-ONLY.mcp.tcl) |
 | openXC7 (nextpnr) | v1.0.0 | Fmax, area | [4.build/hw_build.openXC7](../../../../4.build/hw_build.openXC7/README.md) |
 | WaveCrux | 1.0.1 | retired instructions, decoded and cross-checked (RVFI) | [Watching the CPU in WaveCrux](#watching-the-cpu-in-wavecrux) |
@@ -362,6 +364,8 @@ cd 5.sim && make run CORE=edubos5_3stg USRSIMOPTS="--define EDUBOS5_MCP_CHECK"
 
 Vivado XSIM checks the assertions on every clock of the firmware run: 0 errors. Verilator 5.052 accepts them too (`--assert`).
 
+The same define also checks that `link_pc` is `pc + 1` whenever the register file is written (`a_link_pc`).
+
 **Limit: coverage.** A simulator checks only what it runs; a sequence the firmware never runs is never checked.
 
 ### 4. Static proof: formal
@@ -375,7 +379,7 @@ A formal tool checks **every** input sequence from reset, with no test vectors. 
 | The properties | the two above, plus the capture side ([section 7](#7-the-lesson-rtl-and-formal-help-each-other)) | `edubos5.sv`, `` `define EDUBOS5_MCP_FORMAL `` |
 
 ```sh
-bash formal/run-mcp-formal.sh source      # Property proved.
+bash formal/run-mcp-formal.sh source      # Induction step proven: SUCCESS!
 ```
 
 **Limit: syntax.** The open-source formal front ends do not read declarative SVA.
@@ -424,6 +428,8 @@ Before the clock enable of section 7, eduBOS5 loaded its pipeline registers on e
 | Source side, formal | proved, 235 s, in one run with the last row | proved |
 | Capture side, miter | not proven: bounded runs only, 38 min (gotcha 8) | fails at clock 6, 0.1 s |
 | Capture side, one DUT, with a clock enable ([section 7](#7-the-lesson-rtl-and-formal-help-each-other)) | proved, 235 s, in one run with the source side | fails at clock 6, 1 s |
+
+**Since then: k-induction, seconds.** The times above are ABC's `pdr`; as the core grew it took 785 s, then half an hour. With a helper invariant in the harness (outside the fetch states the fetch address holds), Yosys's `sat -tempinduct` proves the same assertions in 8 s (2026-12-03). It is the default engine of `source` now.
 
 The 2-stage column is the **negative test**. It must fail somewhere, and only a capture-side check makes it fail.
 
@@ -490,7 +496,7 @@ Formal found two things in eduBOS5 itself, and pointed to a third improvement:
 
 | Tool | What it is | Reads declarative SVA? |
 |---|---|---|
-| Yosys `sat` | built-in SAT solver: BMC and k-induction | no, front end as below |
+| Yosys `sat` | built-in SAT solver: BMC and k-induction; used here for the multicycle proof | no, front end as below |
 | Yosys `read_slang` / `read_verilog -formal` | front ends for the tools below | no: immediate asserts, `$past`. The `$changed`/`$stable` rejection is already fixed on sv-elab `main` ([sv-elab#382](https://github.com/povik/sv-elab/pull/382)) |
 | ABC (`pdr`, `bmc3`) | model checker on the gate-level netlist; used here | no, takes the netlist |
 | SymbiYosys (SBY) + Yices, Z3, Bitwuzla, Boolector | driver around Yosys with SMT solvers or ABC; used here for riscv-formal | only with the commercial Verific front end |

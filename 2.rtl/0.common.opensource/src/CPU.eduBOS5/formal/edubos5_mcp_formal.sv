@@ -58,6 +58,14 @@ module edubos5_mcp_formal
       .dmem_rdy   (dmem_rdy),
       .dmem_vld   ()
   );
+
+  // Helper invariant, proven with the rest: with it k-induction closes.
+  // Outside the fetch states (0, 5) the fetch address holds
+  always @(posedge clk) begin
+    if (arst_n && $past(arst_n) && u_cpu.state != 3'd0 && u_cpu.state != 3'd5) begin
+      assert (imem_addr == $past(imem_addr));
+    end
+  end
 endmodule : edubos5_mcp_formal
 
 // -----------------------------------------------------------------------------
