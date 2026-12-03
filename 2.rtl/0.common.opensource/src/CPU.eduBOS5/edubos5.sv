@@ -10,7 +10,6 @@ module edubos5
   import edubos5_pkg::*;
 #(
     parameter int EN_WAIT4REGS    = 0,     // 0 for 2-stage CPU pipeline
-    parameter bit GOWIN_FAST_OP   = 1'b0,
     parameter bit TARGET_IS_ASIC  = 1'b0,  // 1: x0 forced to 0 by a read mux, not RAM init
     // 1: a STORE holds its request until dmem_rdy, stalling the core; for a
     // bus that can make a store wait. 0: a STORE is a one-cycle request
@@ -648,12 +647,10 @@ module edubos5
   end : _alu_inputs
 
   edubos5_alu #(
-      .GOWIN_FAST_OP (GOWIN_FAST_OP),     //0 for LUT sub/add, 1 for DSP sub/add
       .SHIFT_PRE_REG (EN_WAIT4REGS == 1)  //3-stage: shift before the register
   ) u_alu (
       .clk            (clk),                         //i
       .arst_n         (arst_n),                      //i
-      .reset          (1'b0),                        //i
       .ce             (go2exec),                     //i
       .aluin_1        (aluin_1),                     //i
       .aluin_2        (aluin_2),                     //i
