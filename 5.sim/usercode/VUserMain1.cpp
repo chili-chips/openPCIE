@@ -55,6 +55,7 @@
 extern "C" {
 #include "ltssm.h"
 #include "ep_dma.h"
+#include "ep_msi.h"                    // the MSI doorbell
 #include "ep_err_msg.h"                // the error Messages (TL.ERR-MSG)
 #ifdef HM_PROBE
 #include "hm_probe.h"
@@ -503,7 +504,8 @@ extern "C" void VUserMain1(int node)
 #endif
 
     // Send out idles forever, following the RC into Recovery (speed changes);
-    // the DMA when the RC model's tester asks (ep_dma.h)
+    // the DMA and the MSI doorbell when the RC model's tester asks (ep_dma.h,
+    // ep_msi.h)
     while (true)
     {
         LinkIdle(100, node);
@@ -511,6 +513,7 @@ extern "C" void VUserMain1(int node)
         UpdateLinkStatus(pcie, lanes, node);
 #ifndef SIM_SWITCHED
         EpDma(pcie, node, LinkIdle);
+        EpMsi(pcie, node);
 #endif
 #ifdef HM_PROBE
         HmProbe(pcie, node);
