@@ -79,7 +79,22 @@ module edubos5
     input  cpu_data_t        dmem_rdat,
 
     input  logic             dmem_rdy,
-    output logic             dmem_vld
+    output logic             dmem_vld,
+
+    // halt: a level request from an agent that needs the CPU's memories for
+    // itself. The core finishes its instruction, a waiting store included, and
+    // stops, for as long as halt stays high. Low again, it fetches the next
+    // instruction anew, so it sees what was written, and goes on.
+    // halted: the grant, valid until halt drops or the core is reset: no data
+    // access, and the fetch port must not read (imem_vld does not show it). It
+    // drops with halt, in the same clock, and in that clock the port reads the
+    // next instruction. It serves one requester. Several need an arbiter with a
+    // grant for each: with an OR alone, a second one would take the first one's
+    // halted for its own.
+    // halted is also high, until reset, after a SYSTEM instruction (other than
+    // a counter read). The cycle counter runs on in both cases
+    input  logic             halt,
+    output logic             halted
 
 );
 
@@ -99,7 +114,7 @@ module edubos5
     LOAD_DATA    = 3'd2,
     WAIT_DATA    = 3'd3,
     EXECUTE      = 3'd4,
-    FETCH_TARGET = 3'd5   // 3-stage: a jump or taken branch fetches its target
+    FETCH_TARGET = 3'd5   // fetch from pc: a jump target (3-stage); waits while halt
   } state_t;
 
   state_t       state;
@@ -129,7 +144,7 @@ module edubos5
   // the decode bits nothing reads after the decode cycle
   logic                NC_imem_rdy;
   logic          [5:0] NC_imm_low;
-  logic          [1:0] NC_decode_reg;
+  logic                NC_decode_reg;
 
   //-------------------------------------------------
   // instruction decoder
@@ -163,7 +178,7 @@ module edubos5
 
   instr_decode_t instr_decode_reg;
   assign NC_imem_rdy   = imem_rdy;
-  assign NC_decode_reg = {instr_decode_reg.FENCE, instr_decode_reg.SYSTEM};
+  assign NC_decode_reg = instr_decode_reg.FENCE;
 
   //-------------------------------------------------
   // Zicntr counters (EN_COUNTERS)
@@ -535,17 +550,19 @@ module edubos5
           // imem_rdy used just for reading to dmem_rdat from imem_rdat
           pc <= next_pc;
           if (EN_WAIT4REGS == 1) begin
-            state    <= pc_jump ? FETCH_TARGET : WAIT4REGS;
+            state    <= (halt | pc_jump) ? FETCH_TARGET : WAIT4REGS;
             imem_vld <= 1'b0;
           end
           else begin
-            state    <= EXECUTE;
+            state    <= halt ? FETCH_TARGET : EXECUTE;
             imem_vld <= 1'b1;
           end
         end
 
-        FETCH_TARGET: begin  // 3-stage: the RAM reads the jump target, now in pc
-          state <= WAIT4REGS;
+        FETCH_TARGET: begin  // the RAM reads the instruction at pc, once halt is low
+          if (!halt) begin
+            state <= (EN_WAIT4REGS == 1) ? WAIT4REGS : EXECUTE;
+          end
         end
 
         WAIT4REGS: begin  // MCP=2 for the fetched data
@@ -594,6 +611,28 @@ module edubos5
   end : _fsm
 
 
+
+  // Stopped: by halt in FETCH_TARGET, or in EXECUTE with a SYSTEM instruction,
+  // which never leaves it; and the store before it is done (dmem_vld).
+  // instr_decode_reg holds the instruction from its 2nd EXECUTE clock on. In
+  // the 1st:
+  // - 3-stage: the instruction before, never a SYSTEM (the core would have
+  //   stopped on it), or 0 after reset
+  // - 2-stage: it loads every clock, so also the word read before a halt, which
+  //   may have been a SYSTEM and patched since: the 1st clock must not count
+  logic exec_q;  // the clock before was EXECUTE too (2-stage only)
+  always_ff @(negedge arst_n or posedge clk) begin : _exec_q
+    if (arst_n == LO) begin
+      exec_q <= 1'b0;
+    end
+    else begin
+      exec_q <= (state == EXECUTE);
+    end
+  end : _exec_q
+
+  assign halted = ~dmem_vld
+                & (((state == FETCH_TARGET) & halt)
+                 | ((state == EXECUTE) & (exec_q | (EN_WAIT4REGS == 1)) & instr_decode_reg.SYSTEM));
 
   //-------------------------------------------------
   // Pipeline register load enable
@@ -1220,6 +1259,10 @@ module edubos5
     // pc + 1 (a_link_pc, without the adder, which a SAT engine is slow on)
     if ($past(fv_on) && state == FETCH_INSTR) begin
       assert (pc == $past(pc));
+    end
+    // halted is a grant: it stays as long as halt does
+    if ($past(fv_on) && $past(halt & halted) && halt) begin
+      assert (halted);
     end
     if ($past(fv_on) && RF_SYNC_READ) begin
       assert ({rs1, rs2} == $past({rs1, rs2}) || $past(state) == WAIT4REGS);

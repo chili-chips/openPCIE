@@ -6,6 +6,7 @@
 // riscv-formal wrapper for eduBOS5 (run-riscv-formal.sh): the core with free
 // memories, as the SOC (soc_top.sv) connects it.
 //  - IMEM: synchronous read; the word changes only if the address changed.
+//  - halt: 0, or free with EDUBOS5_HALT; the word may change while halted.
 //  - DMEM: free read data; dmem_rdy only answers a pending read (load_wait),
 //    the SOC's bus rule. EDUBOS5_STORE_WAIT (STORE_WAITS_RDY=1): it also
 //    answers a store, after any number of clocks.
@@ -27,17 +28,30 @@ module rvfi_wrapper (
   (* keep *) wire        dmem_vld;
   (* keep *) wire        dmem_rdy;
 
+  (* keep *) wire        halted;
+`ifdef EDUBOS5_HALT
+  (* keep *) `rvformal_rand_reg halt;  // free: the core stops and goes on at any time
+`else
+  wire halt = 1'b0;
+`endif
+
   reg [31:0] imem_rdat;
   reg [29:0] imem_addr_q;
   reg        load_wait;
+  reg        imem_free;  // halted since the last read: the word may have been written
 
   // IMEM: imem_rdat follows the address of the clock before
   always @(posedge clock) begin
-    imem_rdat   <= imem_word;
-    imem_addr_q <= imem_addr;
+    if (!halted) begin  // no read while halted
+      imem_rdat   <= imem_word;
+      imem_addr_q <= imem_addr;
+      imem_free   <= 1'b0;
+    end else if (halt) begin
+      imem_free <= 1'b1;
+    end
   end
   always @* begin
-    if (!reset && imem_addr == imem_addr_q) assume (imem_word == imem_rdat);
+    if (!reset && !imem_free && imem_addr == imem_addr_q) assume (imem_word == imem_rdat);
   end
 
   // DMEM: a read is a request without write strobes, as in the SOC
@@ -100,6 +114,9 @@ module rvfi_wrapper (
     if (!reset) assume (dmem_ready == load_wait);
 `endif
   end
+`ifdef EDUBOS5_HALT
+  always @* assume (!halt);  // a halt has no end of its own
+`endif
 `endif
 
 // NO_SYSTEM=1: IMEM holds only RV32I opcodes eduBOS5 executes. A SYSTEM or an
@@ -129,6 +146,8 @@ module rvfi_wrapper (
       .dmem_rdat  (dmem_rdat),
       .dmem_rdy   (dmem_rdy),
       .dmem_vld   (dmem_vld),
+      .halt       (halt),
+      .halted     (halted),
       `RVFI_CONN
   );
 endmodule

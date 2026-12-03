@@ -7,7 +7,7 @@
 # the switched variant, the other CPUs and cores, the endpoint's faults
 # (SIM_FAULT) on both RCs, the RC model's PHYs and load, 100 random seeds of
 # the tester, the checker against broken endpoints (mutants), and eduBOS5's
-# RV32M bench.
+# RV32M and halt benches.
 # A run that fails by design is reported as "known"; update KNOWN when that
 # changes. Prints one line per run, in this order, logs in obj/regression/;
 # exits 1 if a run fails that should pass, or a known one passes.
@@ -123,6 +123,12 @@ muldiv() {  # name: eduBOS5's RV32M bench, every configuration PASS, none FAIL
     result $n $((SECONDS - t0)) $ok "run-muldiv.sh (eduBOS5 RV32M)" "$np PASS, $nf FAIL"
 }
 
+halt() {  # name: eduBOS5's halt, halted bench, at its fixed seed
+    local n=$1 t0=$SECONDS ok=0
+    bash ../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-halt.sh > $LOG/$n.log 2>&1 && ok=1
+    result $n $((SECONDS - t0)) $ok "run-halt.sh (eduBOS5 halt, halted)" "$(grep -a '^run-halt:' $LOG/$n.log)"
+}
+
 soc() {  # name: the SOC alone (soc/tb_soc.sv, Verilator): the Tx batches, the
          # Rx ring filled past full, the request layer's split reads and discards
     local n=$1 t0=$SECONDS ok=0
@@ -180,6 +186,7 @@ job model-fault-nocpl   1 run RC=model SIM_FAULT=nocpl RUN_US=3000 "$@"
 job regress             $RJ regress "$@"   # 100 seeds of the tester
 job mutants             $MJ mutants
 job muldiv              1 muldiv
+job halt                1 halt
 job soc                 1 soc
 
 # ---- run them in JOBS slots: JOBS=1 in the order above, else the most

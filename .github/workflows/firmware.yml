@@ -13,6 +13,8 @@
 #     the default FW_OPT, -O2 and -O0. Each must pass at every level: a
 #     missing volatile, a timing assumption or undefined behaviour shows up
 #     as a different result at another -O level
+#   - eduBOS5's halt bench (run-halt.sh, Verilator): needs no firmware, sits
+#     here for the Verilator build
 # Verilator: built from master at VERILATOR_REV, as in lint.yml (same cache).
 
 name: firmware
@@ -124,3 +126,7 @@ jobs:
             fi
           done
           [ -z "$fail" ] || { echo "::error::SOC tests failed at FW_OPT:$fail"; exit 1; }
+
+      - name: eduBOS5 halt bench
+        if: ${{ !cancelled() }}
+        run: bash 2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-halt.sh

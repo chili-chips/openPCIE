@@ -8,7 +8,7 @@
 #
 # usage: RISCV_FORMAL=<riscv-formal clone> [LEGAL=1] [ALIGNED=1] [LEGAL_STORES=1]
 #        [NO_SYSTEM=1] [STORE_WAIT=1] [COUNTERS=1] [MUL=1] [MUL33=1] [RF_SYNC=1]
-#        [EXTRA=1] [DEPTH=<n>] [MODE=cover]
+#        [HALT=1] [EXTRA=1] [DEPTH=<n>] [MODE=cover]
 #        bash run-riscv-formal.sh [EN_WAIT4REGS] [jobs] [checks]
 #   LEGAL=1         assume legal, aligned code (rvfi_wrapper.sv): eduBOS5 has no traps
 #   ALIGNED=1       only the alignment half of LEGAL (natural alignment, word-aligned targets)
@@ -22,6 +22,8 @@
 #                   starts: its insn checks need DEPTH=44 or more
 #   MUL33=1         with MUL=1: MUL_33X33=1, a multiply in 3 clocks fewer
 #   RF_SYNC=1       RF_SYNC_READ=1: the register file reads on a clock (3-stage only)
+#   HALT=1          the halt input is free: the core stops between any two
+#                   instructions, for any number of clocks
 #   EXTRA=1         also run liveness, hang, causal_mem and causal_io
 #   DEPTH=<n>       bound of the standard checks (default 16 clocks, checks.cfg)
 #   MODE=cover      check that each check's cover statement is reachable, instead
@@ -54,7 +56,7 @@ if [ "$MU" = 1 ]; then
 fi
 for opt in LEGAL:EDUBOS5_LEGAL_CODE ALIGNED:EDUBOS5_ALIGNED \
            LEGAL_STORES:EDUBOS5_LEGAL_STORES NO_SYSTEM:EDUBOS5_NO_SYSTEM \
-           STORE_WAIT:EDUBOS5_STORE_WAIT; do
+           STORE_WAIT:EDUBOS5_STORE_WAIT HALT:EDUBOS5_HALT; do
   var=${opt%%:*}
   if [ "${!var:-0}" = 1 ]; then
     sed -i "/^\[defines\]$/a \`define ${opt#*:}" "$W/cores/edubos5/checks.cfg"

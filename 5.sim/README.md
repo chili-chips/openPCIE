@@ -362,11 +362,11 @@ make run RC=model SIM_LANES=4     # x4
 bash soc/run-soc.sh all           # the SOC alone, below
 ```
 
-**Regression**, before a push: `bash run-regression.sh`, 31 checks, about 15 minutes (`JOBS=1`: 37). It runs `JOBS` at a time (`-j N`; default half the cores, at most one per 3 GB of free memory; a run peaks at 1.5 GB, all eight at 10 GB), each in its own `obj/regression/<name>/` (`make RUN_DIR=`), the longest first. `JOBS=1` runs them one by one, here. The sanity runs, and:
+**Regression**, before a push: `bash run-regression.sh`, 32 checks, about 15 minutes (`JOBS=1`: 37). It runs `JOBS` at a time (`-j N`; default half the cores, at most one per 3 GB of free memory; a run peaks at 1.5 GB, all eight at 10 GB), each in its own `obj/regression/<name>/` (`make RUN_DIR=`), the longest first. `JOBS=1` runs them one by one, here. The sanity runs, and:
 
 - Hard macro: Gen1, the speed-change test, x4 at Gen1 and Gen2, `VARIANT=switched`, `PIO_BURST=0` (the board's firmware), `CPU=iss`, `CORE=picorv32`, and the endpoint's faults (`SIM_FAULT=crs`, `late`, `nocpl`).
 - RC model: Gen1, the speed-change test, x4, serial, both PIPE PHYs (`PHY=core`, `PHY=hm`), the literal lab RC (`A7RC=1`), 1000 mixed requests (`MIX=1000`), and the same three faults.
-- `make regress RC=model SEEDS=100`, `make mutants`, and eduBOS5's RV32M bench ([`run-muldiv.sh`](../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-muldiv.sh)).
+- `make regress RC=model SEEDS=100`, `make mutants`, and eduBOS5's RV32M and halt benches ([`run-muldiv.sh`](../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-muldiv.sh), [`run-halt.sh`](../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-halt.sh)).
 
 **The SOC alone**, [`soc/run-soc.sh`](soc/run-soc.sh) (Verilator, seconds; from openCologne-PCIE): `soc_top` with a stand-in for the PCIE stack, each test with its own firmware from [`3.sw/tests`](../3.sw/tests):
 

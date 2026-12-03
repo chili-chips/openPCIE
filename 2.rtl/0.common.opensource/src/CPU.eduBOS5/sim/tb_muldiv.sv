@@ -115,7 +115,9 @@ module tb_muldiv;
       .dmem_wdat,
       .dmem_rdat,
       .dmem_rdy,
-      .dmem_vld
+      .dmem_vld,
+      .halt        (1'b0),
+      .halted      ()
   );
 
   //--- instruction encodings ---

@@ -75,7 +75,9 @@ module tb_power_up;
       .dmem_wdat,
       .dmem_rdat  ('0),
       .dmem_rdy   (1'b0),
-      .dmem_vld
+      .dmem_vld,
+      .halt        (1'b0),
+      .halted      ()
   );
 
   task automatic show();

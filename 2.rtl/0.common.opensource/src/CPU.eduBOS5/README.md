@@ -18,6 +18,7 @@
 | store on a bus that can make it wait | `STORE_WAITS_RDY=1`: the store holds its request until `dmem_rdy`, stalling the core; 0 cycles more when `dmem_rdy` comes in the request cycle | waits on `mem_ready` always |
 | counters (Zicntr) | `EN_COUNTERS=1`: `rdcycle`, `rdtime` (= cycle), `rdinstret` and the `h` halves, 64-bit (`csrrs`/`csrrc` with `x0`, or `csrrsi`/`csrrci` with 0); any other CSR access halts; no extra cycle. 0 (default): none, no logic. The SOC sets 1 (`make COUNTERS=0` for none) | `ENABLE_COUNTERS`: the same, set by the SOC alike |
 | multiply, divide (RV32M) | `USE_HW_MUL=1`: all 8 M instructions, each in a fixed count of clocks, whatever its operands; `USE_DSP48E1=1` multiplies in one DSP48E1 primitive (Xilinx 7-series); `MUL_33X33=1` in one 33x33 multiply, 3 clocks fewer (Gowin). 0 (default): RV32I, no logic. The SOC sets both to 1 (`make MUL=0`: 0; [RV32M](#rv32m-multiply-and-divide-use_hw_mul)) | `ENABLE_MUL`, `ENABLE_DIV`: the SOC sets both to 1 (`make MUL=0`: 0) |
+| stopped from outside | `halt` (request) and `halted` (grant), between two instructions ([below](#stopping-the-cpu-halt-halted)). The SOC ties `halt` low | none |
 | register file in block RAM | `RF_SYNC_READ=1`, 3-stage only: for an FPGA with no LUT RAM, e.g. GateMate ([below](#register-file-in-block-ram-rf_sync_read)). SOC: `` `define SOC_EDUBOS5_RF_SYNC `` | LUT RAM or flip-flops |
 
 x0 is never written, so it must read 0 from the start: an FPGA RAM has a power-up value (its INIT), an ASIC does not, hence the mux.
@@ -32,7 +33,7 @@ x0 is never written, so it must read 0 from the start: an FPGA RAM has a power-u
 | `edubos5_pkg.sv` | common types and opcodes |
 | [`formal/`](formal) | the multicycle proof ([formal proving](#getting-started-with-formal-proving-a-worked-example)) and [riscv-formal](#riscv-formal-every-instruction-against-the-isa): harnesses and scripts |
 | [`wavecrux/`](wavecrux) | the CPU's RVFI view and its pictures ([WaveCrux](#watching-the-cpu-in-wavecrux)) |
-| [`sim/`](sim) | the core before reset acts, in Icarus and Verilator ([below](#a-retirement-before-reset-seen-only-in-simulation)); the RV32M test ([below](#rv32m-multiply-and-divide-use_hw_mul)) |
+| [`sim/`](sim) | the core before reset acts, in Icarus and Verilator ([below](#a-retirement-before-reset-seen-only-in-simulation)); the RV32M test ([below](#rv32m-multiply-and-divide-use_hw_mul)); the [halt test](#stopping-the-cpu-halt-halted) |
 
 Cycles per instruction (`EN_WAIT4REGS` selects the pipeline):
 
@@ -55,13 +56,35 @@ eduBOS5 registers `dmem_vld`, so a load requests in `WAIT_DATA`; the SOC adds on
 
 The rv32 ISS models both (`-V EDUBOS5STG2`, `-V EDUBOS5STG3`, see [5.sim](../../../../5.sim/README.md)).
 
+## Stopping the CPU: `halt`, `halted`
+
+`halt` is a level request from any agent that needs the CPU's memories for itself, such as a debug port that loads code, or an accelerator. The core finishes its instruction, a waiting load or store included, and stops for as long as `halt` is high. `halted` is the grant: no fetch and no data access, until `halt` drops or the core is reset. The core then fetches the next instruction anew, so it sees what was written. One instruction at most retires once `halt` is high.
+
+- **The fetch port must not read while `halted` is high:** its read enable is `~halted` (`imem_vld` does not show a halt). After a `SYSTEM` instruction the core still decodes the fetched word, and a new one would set it going.
+- **Finish the last write before `halt` drops.** `halted` drops in the same clock as `halt`, and in that clock the port reads the next instruction.
+- **A write during reset** must end a clock before the reset does: the core reads word 0 in the last clock of the reset.
+- **Drive `halt` from a flop:** it goes combinationally to `halted`.
+- **One requester.** Several need an arbiter with a grant for each. With an OR of the requests alone, a second one would see the first one's `halted` and go at once.
+- No limit on how long `halt` stays high. The cycle counter (`rdcycle`, `rdtime`) runs on.
+- `halted` is also high after a `SYSTEM` instruction (other than a counter read) or an unknown opcode, until reset.
+- Not used: tie `halt` to 0 and leave `halted` open. The core is then the one without them (below).
+
+The openPCIE SOC does that: only the CPU writes its RAM, so nothing has to stop it.
+
+| Check (2026-12-02) | Result |
+|---|---|
+| [`sim/run-halt.sh`](sim/run-halt.sh): 400 random RV32IM programs per configuration, halted at random, against a core that never is; the bench overwrites the memories while the core is stopped, and changes its next instruction; both pipelines, `RF_SYNC_READ`, `STORE_WAITS_RDY` and `MUL_33X33` 0 and 1 | 0 errors, 12 configurations. With five deliberate faults in the core, it fails |
+| riscv-formal, `HALT=1 LEGAL=1` (`halt` free, the code may change while halted) | 44 pass, both pipelines, also with `STORE_WAIT=1`, `DEPTH=24`, and `RF_SYNC=1` (3-stage); 52 with `MUL=1 COUNTERS=1`; 48 with `EXTRA=1 NO_SYSTEM=1` |
+| `run-mcp-formal.sh`, 3-stage, `halt` free; also that `halted` stays as long as `halt` does | proven, also with `RF_SYNC=1` |
+| `halt` = 0 against the core before it, from reset, any inputs: all outputs and register file writes | proven with a miter of the two cores (ABC `scorr`): both pipelines, with and without RV32M, counters, `STORE_WAITS_RDY` and `RF_SYNC_READ`. `run-leq.sh`, the whole design: PASS, both pipelines (the old core given the new `NC_decode_reg` line: that no-connect net lost a bit) |
+
 ## Validation tools
 
 | Tool | Version | Checks | Where |
 |---|---|---|---|
 | Vivado simulator (`xsim`) | 2026.1 | co-simulation with the firmware; the SVA multicycle check (dynamic) | [5.sim](../../../../5.sim/README.md), `` `define EDUBOS5_MCP_CHECK `` |
 | rv32 ISS | 1.3.3, modified | instruction-level model, cycle-exact against the RTL | [5.sim](../../../../5.sim/README.md), `make CPU=iss` |
-| Verilator | 5.052 | lint; accepts the SVA too (`--assert`); 2-state power-up; RV32M test (5.055) | `run-lint.sh`, [`sim/run-power-up.sh`](sim/run-power-up.sh), [`sim/run-muldiv.sh`](sim/run-muldiv.sh) |
+| Verilator | 5.052 | lint; accepts the SVA too (`--assert`); 2-state power-up; RV32M and halt tests (5.055) | `run-lint.sh`, [`sim/run-power-up.sh`](sim/run-power-up.sh), [`sim/run-muldiv.sh`](sim/run-muldiv.sh), [`sim/run-halt.sh`](sim/run-halt.sh) |
 | Icarus Verilog + sv2v | 13.0, v0.0.13 | 4-state power-up; RV32M test, also with the DSP48E1 primitive (14.0) | [`sim/run-power-up.sh`](sim/run-power-up.sh), [`sim/run-muldiv.sh`](sim/run-muldiv.sh) |
 | Verible | v0.0-4302-gc6b29d62 | style lint, format | `run-lint.sh`, `run-format.sh` |
 | Yosys + slang (`read_slang`), openXC7 v1.0.0 | 0.69 | lint; equivalence (LEQ): an RTL change keeps behaviour | `run-lint.sh`, `run-leq.sh` |
@@ -265,6 +288,7 @@ RISCV_FORMAL=<riscv-formal clone> LEGAL=1 DEPTH=32 bash formal/run-riscv-formal.
 RISCV_FORMAL=<riscv-formal clone> MODE=cover bash formal/run-riscv-formal.sh 0 "" "ill_ch0 insn_add_ch0"  # is each check exercised?
 RISCV_FORMAL=<riscv-formal clone> MUL=1 LEGAL=1 bash formal/run-riscv-formal.sh 0  # RV32IM (USE_HW_MUL=1)
 RISCV_FORMAL=<riscv-formal clone> MUL=1 MUL33=1 LEGAL=1 bash formal/run-riscv-formal.sh 0  # the same, MUL_33X33=1
+RISCV_FORMAL=<riscv-formal clone> HALT=1 LEGAL=1 bash formal/run-riscv-formal.sh 0  # halt free: stopped between any two instructions
 ```
 
 - `LEGAL=1` is two halves, each settable alone: `ALIGNED=1` (natural alignment, word-aligned targets) and `LEGAL_STORES=1` (stores have a legal `funct3`).

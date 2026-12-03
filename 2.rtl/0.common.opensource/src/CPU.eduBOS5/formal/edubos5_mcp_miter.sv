@@ -84,7 +84,9 @@ module edubos5_mcp_miter
       .dmem_wdat  (dmem_wdat_a),
       .dmem_rdat  (dmem_rdat),
       .dmem_rdy   (dmem_rdy),
-      .dmem_vld   (dmem_vld_a)
+      .dmem_vld   (dmem_vld_a),
+      .halt       (1'b0),
+      .halted     ()
   );
 
   edubos5 #(
@@ -103,7 +105,9 @@ module edubos5_mcp_miter
       .dmem_wdat  (dmem_wdat_b),
       .dmem_rdat  (dmem_rdat),
       .dmem_rdy   (dmem_rdy),
-      .dmem_vld   (dmem_vld_b)
+      .dmem_vld   (dmem_vld_b),
+      .halt       (1'b0),
+      .halted     ()
   );
 
   // same fetches, bus cycles and register writes
