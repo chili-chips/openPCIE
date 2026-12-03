@@ -17,7 +17,7 @@
 | x0 = 0, ASIC | `TARGET_IS_ASIC=1`: read mux | `TARGET_IS_ASIC=1`: read mux |
 | store on a bus that can make it wait | `STORE_WAITS_RDY=1`: the store holds its request until `dmem_rdy`, stalling the core; 0 cycles more when `dmem_rdy` comes in the request cycle | waits on `mem_ready` always |
 | counters (Zicntr) | `EN_COUNTERS=1`: `rdcycle`, `rdtime` (= cycle), `rdinstret` and the `h` halves, 64-bit (`csrrs`/`csrrc` with `x0`, or `csrrsi`/`csrrci` with 0); any other CSR access halts; no extra cycle. 0 (default): none, no logic. The SOC sets 1 (`make COUNTERS=0` for none) | `ENABLE_COUNTERS`: the same, set by the SOC alike |
-| multiply, divide (RV32M) | `USE_HW_MUL=1`: all 8 M instructions, each in a fixed count of clocks, whatever its operands; `USE_DSP48E1=1` multiplies in one DSP48E1 primitive (Xilinx 7-series). 0 (default): RV32I, no logic. The SOC sets both to 1 (`make MUL=0`: 0; [RV32M](#rv32m-multiply-and-divide-use_hw_mul)) | `ENABLE_MUL`, `ENABLE_DIV`: the SOC sets both to 1 (`make MUL=0`: 0) |
+| multiply, divide (RV32M) | `USE_HW_MUL=1`: all 8 M instructions, each in a fixed count of clocks, whatever its operands; `USE_DSP48E1=1` multiplies in one DSP48E1 primitive (Xilinx 7-series); `MUL_33X33=1` in one 33x33 multiply, 3 clocks fewer (Gowin). 0 (default): RV32I, no logic. The SOC sets both to 1 (`make MUL=0`: 0; [RV32M](#rv32m-multiply-and-divide-use_hw_mul)) | `ENABLE_MUL`, `ENABLE_DIV`: the SOC sets both to 1 (`make MUL=0`: 0) |
 | register file in block RAM | `RF_SYNC_READ=1`, 3-stage only: for an FPGA with no LUT RAM, e.g. GateMate ([below](#register-file-in-block-ram-rf_sync_read)). SOC: `` `define SOC_EDUBOS5_RF_SYNC `` | LUT RAM or flip-flops |
 
 x0 is never written, so it must read 0 from the start: an FPGA RAM has a power-up value (its INIT), an ASIC does not, hence the mux.
@@ -43,6 +43,7 @@ Cycles per instruction (`EN_WAIT4REGS` selects the pipeline):
 | load, eduBOS5 own: memory `ready` with `valid` | 4 | 5 |
 | load in the openPCIE SOC: RAM/CSR `ready` 1 cycle after `valid` | 5 | 6 |
 | `mul`, `mulh`, `mulhsu`, `mulhu` (`USE_HW_MUL=1`) | 8 | 9 |
+| the same, `MUL_33X33=1` | 5 | 6 |
 | the same, reusing the last product ([below](#rv32m-multiply-and-divide-use_hw_mul)) | 3 | 4 |
 | `div`, `divu`, `rem`, `remu` (`USE_HW_MUL=1`) | 36 | 37 |
 
@@ -128,6 +129,7 @@ Does the CSR's output register favour one CPU? By default the CSR registers its 
 | Clocks per instruction | 2-stage | 3-stage |
 |---|---|---|
 | `mul`, `mulh`, `mulhsu`, `mulhu` | 8 | 9 |
+| the same, `MUL_33X33=1` | 5 | 6 |
 | the same, reusing the last product | 3 | 4 |
 | `div`, `divu`, `rem`, `remu` | 36 | 37 |
 
@@ -138,6 +140,8 @@ Does the CSR's output register favour one CPU? By default the CSR registers its 
 **Divide: restoring, 32 steps.** One quotient bit per clock on the magnitudes, always 32 steps, then the signs. The ISA's corner cases need no special path: divide by 0 gives quotient all ones and remainder the dividend; `INT_MIN / -1` gives `INT_MIN`, remainder 0.
 
 `USE_DSP48E1=1` instantiates the primitive. `USE_DSP48E1=0` (default) is the same registers in plain RTL, for simulation, lint, formal and other FPGAs; neither tool infers the shifted-P accumulation from it. Yosys packs only the M register into the DSP48E1, Vivado the A, B and product registers (the product as P), and both build the accumulator in fabric (Vivado: +48 LUT, +50 FF). On Xilinx, set 1.
+
+**`MUL_33X33=1`: the whole product in one multiply**, for a DSP that takes 33x33 in one primitive (Gowin MULT36X36). Plain RTL in the DSP template: operand, product and output registers, one clock enable, no reset. Clocks: 1 to load `rs1_reg`/`rs2_reg`, 3 in the multiplier, 1 to retire: 5, not 8. It overrides `USE_DSP48E1`. A Gowin GW2A design at 108 MHz uses it. On Xilinx keep 0 (default): a 33x33 multiply takes several DSP48E1.
 
 Cost and Fmax, the CPU alone (out of context, xc7a200t-2; LUT/FF after synthesis, Fmax after routing at a 4 ns target, 2026-11-23, before product reuse):
 
@@ -165,6 +169,8 @@ Checks:
 | riscv-formal, `MUL=1 LEGAL=1 DEPTH=44`, the 8 M `insn` checks | 8 pass, both pipelines (2 to 17 s each) |
 | riscv-formal, `LEGAL=1`, `USE_HW_MUL=0` | 44 pass, both pipelines, as before |
 | `run-leq.sh`, `USE_HW_MUL=0` against the RTL before it | PASS, both pipelines: 79,377 (3-stage 79,341) `$equiv` cells proven, the whole design |
+| `MUL_33X33=1` (2026-12-02): `sim/run-muldiv.sh`; riscv-formal, `MUL=1 MUL33=1 LEGAL=1`, and the 8 M `insn` checks with `DEPTH=44` | 0 errors, a multiply in exactly 5 (3-stage 6) clocks; 52 and 8 pass, both pipelines |
+| `run-leq.sh`, `MUL_33X33=0` against the RTL before it (2026-12-02) | PASS, both pipelines |
 
 riscv-formal runs with `RISCV_FORMAL_ALTOPS`: for M, the core returns riscv-formal's stand-in results (sum or difference XOR a constant). So it checks decode, operands, timing, write-back and the PC, not the arithmetic: a SAT solver cannot prove a 32-bit multiplier or divider in reasonable time. The arithmetic is the simulation's job. `MODE=cover` shows a multiply retires within bound 16, a divide only within 44: at 16 the divide checks pass without being exercised. A test of the test: a wrong stand-in for `div` or `mulhu` fails its check.
 
@@ -258,6 +264,7 @@ RISCV_FORMAL=<riscv-formal clone> EXTRA=1 NO_SYSTEM=1 LEGAL=1 bash formal/run-ri
 RISCV_FORMAL=<riscv-formal clone> LEGAL=1 DEPTH=32 bash formal/run-riscv-formal.sh 0  # deeper bound (default 16)
 RISCV_FORMAL=<riscv-formal clone> MODE=cover bash formal/run-riscv-formal.sh 0 "" "ill_ch0 insn_add_ch0"  # is each check exercised?
 RISCV_FORMAL=<riscv-formal clone> MUL=1 LEGAL=1 bash formal/run-riscv-formal.sh 0  # RV32IM (USE_HW_MUL=1)
+RISCV_FORMAL=<riscv-formal clone> MUL=1 MUL33=1 LEGAL=1 bash formal/run-riscv-formal.sh 0  # the same, MUL_33X33=1
 ```
 
 - `LEGAL=1` is two halves, each settable alone: `ALIGNED=1` (natural alignment, word-aligned targets) and `LEGAL_STORES=1` (stores have a legal `funct3`).

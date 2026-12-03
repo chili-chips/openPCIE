@@ -9,6 +9,7 @@
 // every combination of corner values (0, 1, -1, INT_MIN, INT_MAX, ...), then
 // N_RAND random ones. It also checks that each M instruction takes a fixed
 // count of clocks, whatever its operands (RVFI: clocks between retirements).
+// MUL_33X33=1 runs the one-multiply option: the same results, fewer clocks.
 // STORE_WAIT=1: STORE_WAITS_RDY=1 on a bus that holds stores at random.
 // Product reuse (mul/mulh fusion): a second block per vector runs multiplies
 // that must reuse the kept product (same rs1, rs2, not written since) and
@@ -21,6 +22,7 @@ module tb_muldiv;
   parameter bit STORE_WAIT = 1'b0;
   parameter int N_RAND = 2000;
   parameter bit USE_DSP48E1 = 1'b0;  // 1: needs a DSP48E1 model (run-muldiv.sh)
+  parameter bit MUL_33X33 = 1'b0;  // 1: the product in one 33x33 multiply, 3 clocks fewer
   parameter bit RF_SYNC_READ = 1'b0;  // 1: needs EN_WAIT4REGS = 1
 
   localparam int N_CORNER = 16;
@@ -77,6 +79,7 @@ module tb_muldiv;
       .STORE_WAITS_RDY (STORE_WAIT),
       .USE_HW_MUL      (1'b1),
       .USE_DSP48E1     (USE_DSP48E1),
+      .MUL_33X33       (MUL_33X33),
       .RF_SYNC_READ    (RF_SYNC_READ)
   ) uut (
       .clk,
@@ -373,6 +376,11 @@ module tb_muldiv;
     // reuse block: a hit takes the clocks of the first block's mulh (a hit),
     // a miss those of its mul (a miss)
     $display("reuse: hit %0d clocks, miss %0d clocks", lat_min[1], lat_min[0]);
+    exp = (MUL_33X33 ? 5 : 8) + EN_WAIT4REGS;
+    if (!STORE_WAIT && lat_min[0] != exp) begin
+      $display("FAIL: a multiply takes %0d clocks, expected %0d", lat_min[0], exp);
+      errors++;
+    end
     if (!(lat_min[1] < lat_min[0])) begin
       $display("FAIL: the first block's mulh did not reuse the mul's product");
       errors++;

@@ -26,6 +26,11 @@ module edubos5
     // USE_HW_MUL: 1 multiplies in a DSP48E1 primitive (Xilinx 7-series), 0 in
     // plain RTL with the same registers and timing
     parameter bit USE_DSP48E1     = 1'b0,
+    // USE_HW_MUL: 1 forms the product in one 33x33 multiply in plain RTL,
+    // with operand, product and output registers, for a DSP that takes it in
+    // one primitive (Gowin MULT36X36): 4 EXECUTE clocks, not 7. Overrides
+    // USE_DSP48E1. 0: four 17-bit partial products, as above
+    parameter bit MUL_33X33       = 1'b0,
     // 1: the register file reads on a clock (edubos5_rf SYNC_READ), in
     // WAIT4REGS, so it maps to block RAM: for an FPGA with no LUT RAM
     // (GateMate). Needs EN_WAIT4REGS = 1. Reset enters WAIT4REGS, 1 clock
@@ -673,8 +678,10 @@ module edubos5
       // for any operands (constant time), then retires in FETCH_INSTR like an
       // ALU one. md_cnt counts its EXECUTE clocks from 0; at 0 the operands
       // load into rs1_reg, rs2_reg and the funct3 into funct3_imm.
-      localparam int MUL_END = 6;   // 4 partial products, + M and P registers
-      localparam int DIV_END = 34;  // setup, 32 steps, sign
+      // MUL_33X33: operand, product and output registers. Else 4 partial
+      // products, + M and P registers
+      localparam int MUL_END = MUL_33X33 ? 3 : 6;
+      localparam int DIV_END = 34;                 // setup, 32 steps, sign
 
       logic       md_op;  // decode: ALUREG with funct7 0000001
       logic       md_sel;  // md_op registered: the retiring instruction is an M one
@@ -688,14 +695,15 @@ module edubos5
       // A multiply leaves its 64-bit product in the multiplier registers. The
       // next one with the same rs1 and rs2 register numbers, while neither
       // register was written since, reuses it: it retires after 2 EXECUTE
-      // clocks (MUL_HIT_END), not 7. So "mul lo, a, b; mulh hi, a, b", as gcc
-      // emits a 32x32->64 multiply, costs 7 + 2 clocks, not 7 + 7. The match is
-      // on register numbers and the instruction stream, never on values: the
-      // clock count depends on the code, not on the data, and constant-time
-      // code stays constant time. MUL and MULH both form the signed x signed
-      // product (the low word is the same for any signedness), MULHSU and
-      // MULHU their own; a high word reuses only a product of its own kind, a
-      // MUL (the low word) any.
+      // clocks (MUL_HIT_END), not MUL_END + 1. So "mul lo, a, b; mulh hi, a,
+      // b", as gcc emits a 32x32->64 multiply, costs 7 + 2 clocks, not 7 + 7
+      // (MUL_33X33: 4 + 2, not 4 + 4). The match is on register numbers and
+      // the instruction stream, never on values: the clock count depends on
+      // the code, not on the data, and constant-time code stays constant
+      // time. MUL and MULH both form the signed x signed product (the low
+      // word is the same for any signedness), MULHSU and MULHU their own; a
+      // high word reuses only a product of its own kind, a MUL (the low word)
+      // any.
       localparam int MUL_HIT_END = 1;
 
       logic [4:0] md_rs1, md_rs2;  // the instruction's rs1, rs2 numbers, registered
@@ -771,182 +779,210 @@ module edubos5
 
       //--- MUL, MULH, MULHSU, MULHU --------------------------------------
       // One signed 33x33 multiply, each operand sign- or zero-extended by
-      // funct3, as four 17-bit partial products through one DSP48E1 (25x18),
-      // one per clock, summed in its post-adder (P = Z + M):
-      //   p1 = al*bl, p2 = (p1 >>> 17) + al*bh, p3 = p2 + ah*bl,
-      //   p4 = (p3 >>> 17) + ah*bh
-      // al, bl: the low 17 bits (unsigned); ah, bh: the high 16 (signed).
-      // Z is 0, P or P >>> 17 (OPMODE), so the sum needs no fabric adder; the
-      // low bits are kept as they shift out: product {p4[29:0], p3[16:0],
-      // p1[16:0]}. The DSP registers its operands (AREG, BREG), product (MREG),
-      // OPMODE and sum (PREG). md_cnt: 1-4 operands in, 2-5 products, 3-6 sums.
-      // p1 clears the old sum, so nothing from before counts. The registers
-      // load from md_cnt 1 on (mul_ce), so a product stays for reuse; a reuse
-      // (md_hit) loads nothing.
-      typedef enum logic [2:0] {
-        Z_ZERO = 3'b000,
-        Z_P    = 3'b010,
-        Z_P17  = 3'b110   // P >>> 17
-      } mul_z_t;
-
+      // funct3. The registers load from md_cnt 1 on (mul_ce), so a product
+      // stays for reuse; a reuse (md_hit) loads nothing.
       logic mul_ce;
       logic a_sx, b_sx;  // 33rd operand bit: the sign, or 0
-      logic signed [24:0] mul_a;  // to the A register: al, al, ah, ah
-      logic signed [17:0] mul_b;  // to the B register: bl, bh, bl, bh
-      mul_z_t             mul_z;  // to the OPMODE register: for the product
-      logic [47:0] mul_p;  // the P register
-      logic [16:0] mul_lo, mul_mid;  // p1[16:0], p3[16:0]
-      logic [17:0] NC_mul_p;  // above bit 63 of the product
-      assign       NC_mul_p = mul_p[47:30];
 
-      assign mul_ce   = md_step & ~md_f3[2] & (md_cnt != '0) & ~md_hit;
-      assign a_sx     = rs1_reg[31] & (md_f3[1:0] != 2'b11);  // MUL, MULH, MULHSU
-      assign b_sx     = rs2_reg[31] & ~md_f3[1];  // MUL, MULH: the same product
-      assign mul_a    = (md_cnt >= 6'd3) ? {{10{a_sx}}, rs1_reg[31:17]} : {8'd0, rs1_reg[16:0]};
-      assign mul_b    = md_cnt[0]
-                      ? {1'b0, rs2_reg[16:0]}
-                      : {{3{b_sx}}, rs2_reg[31:17]};
+      assign mul_ce = md_step & ~md_f3[2] & (md_cnt != '0) & ~md_hit;
+      assign a_sx   = rs1_reg[31] & (md_f3[1:0] != 2'b11);  // MUL, MULH, MULHSU
+      assign b_sx   = rs2_reg[31] & ~md_f3[1];  // MUL, MULH: the same product
 
-      always_comb begin : _mul_z
-        unique case (md_cnt)
-          6'd3, 6'd5: mul_z = Z_P17;
-          6'd4:       mul_z = Z_P;
-          default:    mul_z = Z_ZERO;  // md_cnt 2: p1
-        endcase
-      end : _mul_z
+      if (MUL_33X33 == 1'b1) begin : g_mul33
+        // The whole product at once, in the DSP template: the operand
+        // registers, the product register, the output register, one clock
+        // enable, no reset, nothing between a register and the multiply, so
+        // the DSP takes all three (Gowin: one MULT36X36 with AREG, BREG,
+        // PIPE_REG and OUT0_REG, no fabric logic). md_cnt: 1 operands in,
+        // 2 product, 3 output.
+        logic signed [32:0] mul_a_reg, mul_b_reg;
+        logic signed [65:0] mul_m, mul_p;
+        logic        [1:0]  NC_mul_p;  // above bit 63 of the product
+        assign              NC_mul_p = mul_p[65:64];
 
-      always_ff @(posedge clk) begin : _mul_bits
-        if (mul_ce & (md_cnt == 6'd4)) begin
-          mul_lo <= mul_p[16:0];
-        end
-        if (mul_ce & (md_cnt == 6'd6)) begin
-          mul_mid <= mul_p[16:0];
-        end
-      end : _mul_bits
-
-      if (USE_DSP48E1 == 1'b1) begin : g_dsp48e1
-        // the Xilinx 7-series primitive: A/B, M, OPMODE and P registers
-        logic [29:0] NC_acout;
-        logic [17:0] NC_bcout;
-        logic [47:0] NC_pcout;
-        logic [ 3:0] NC_carryout;
-        logic NC_carrycascout, NC_multsignout, NC_overflow, NC_underflow;
-        logic NC_patterndetect, NC_patternbdetect;
-
-        logic [29:0] mul_a_dsp;  // A: 30 bits, mul_a sign-extended
-        assign       mul_a_dsp = {{5{mul_a[24]}}, mul_a};
-
-        DSP48E1 #(
-            .A_INPUT       ("DIRECT"),
-            .B_INPUT       ("DIRECT"),
-            .USE_DPORT     ("FALSE"),
-            .USE_MULT      ("MULTIPLY"),
-            .USE_SIMD      ("ONE48"),
-            .AREG          (1),
-            .ACASCREG      (1),
-            .BREG          (1),
-            .BCASCREG      (1),
-            .MREG          (1),
-            .PREG          (1),
-            .OPMODEREG     (1),
-            .ALUMODEREG    (1),
-            .INMODEREG     (1),
-            .CARRYINREG    (1),
-            .CARRYINSELREG (1),
-            .CREG          (0),
-            .DREG          (0),
-            .ADREG         (0)
-        ) u_dsp (
-            .CLK            (clk),
-            .A              (mul_a_dsp),
-            .B              (mul_b),
-            .C              (48'd0),
-            .D              (25'd0),
-            .OPMODE         ({mul_z, 4'b0101}),  // X = M, Y = M
-            .ALUMODE        (4'b0000),           // Z + X + Y + CIN
-            .INMODE         (5'b00000),          // A2 * B2
-            .CARRYIN        (1'b0),
-            .CARRYINSEL     (3'b000),
-            .CEA1           (1'b0),
-            .CEA2           (mul_ce),
-            .CEB1           (1'b0),
-            .CEB2           (mul_ce),
-            .CEM            (mul_ce),
-            .CEP            (mul_ce),
-            .CECTRL         (mul_ce),
-            .CEALUMODE      (1'b1),
-            .CEINMODE       (1'b1),
-            .CECARRYIN      (1'b1),
-            .CEC            (1'b0),
-            .CED            (1'b0),
-            .CEAD           (1'b0),
-            .RSTA           (1'b0),
-            .RSTB           (1'b0),
-            .RSTM           (1'b0),
-            .RSTP           (1'b0),
-            .RSTC           (1'b0),
-            .RSTD           (1'b0),
-            .RSTCTRL        (1'b0),
-            .RSTALUMODE     (1'b0),
-            .RSTINMODE      (1'b0),
-            .RSTALLCARRYIN  (1'b0),
-            .ACIN           (30'd0),
-            .BCIN           (18'd0),
-            .PCIN           (48'd0),
-            .CARRYCASCIN    (1'b0),
-            .MULTSIGNIN     (1'b0),
-            .P              (mul_p),             //o
-            .ACOUT          (NC_acout),          //o
-            .BCOUT          (NC_bcout),          //o
-            .PCOUT          (NC_pcout),          //o
-            .CARRYOUT       (NC_carryout),       //o
-            .CARRYCASCOUT   (NC_carrycascout),   //o
-            .MULTSIGNOUT    (NC_multsignout),    //o
-            .OVERFLOW       (NC_overflow),       //o
-            .UNDERFLOW      (NC_underflow),      //o
-            .PATTERNDETECT  (NC_patterndetect),  //o
-            .PATTERNBDETECT (NC_patternbdetect)  //o
-        );
-      end : g_dsp48e1
-      else begin : g_mul_rtl
-        // portable: the same registers and timing in plain RTL
-        logic signed [24:0] mul_a_reg;
-        logic signed [17:0] mul_b_reg;
-        logic signed [42:0] mul_m;
-        mul_z_t             mul_z_reg;
-
-        // OPMODE: selects the sum, reset
-        always_ff @(negedge arst_n or posedge clk) begin : _mul_z_reg
-          if (arst_n == LO) begin
-            mul_z_reg <= Z_ZERO;
-          end
-          else if (mul_ce) begin
-            mul_z_reg <= mul_z;
-          end
-        end : _mul_z_reg
-
-        always_ff @(posedge clk) begin : _mul
+        always_ff @(posedge clk) begin : _mul33
           if (mul_ce) begin
-            mul_a_reg <= mul_a;
-            mul_b_reg <= mul_b;
+            mul_a_reg <= {a_sx, rs1_reg};
+            mul_b_reg <= {b_sx, rs2_reg};
             mul_m     <= mul_a_reg * mul_b_reg;
-            unique case (mul_z_reg)
-              Z_P:     mul_p <= mul_p + 48'(mul_m);
-              Z_P17:   mul_p <= ($signed(mul_p) >>> 17) + 48'(mul_m);
-              default: mul_p <= 48'(mul_m);
-            endcase
+            mul_p     <= mul_m;
           end
-        end : _mul
-      end : g_mul_rtl
+        end : _mul33
 
-      always_comb begin : _mul_res
-        if (md_f3[1:0] == 2'b00) begin
-          mul_res = {mul_mid[14:0], mul_lo};  // MUL: the low word
-        end
-        else begin
-          mul_res = {mul_p[29:0], mul_mid[16:15]};
-        end
-      end : _mul_res
+        // MUL: the low word
+        assign mul_res = (md_f3[1:0] == 2'b00) ? mul_p[31:0] : mul_p[63:32];
+      end : g_mul33
+      else begin : g_mul17
+        // As four 17-bit partial products through one DSP48E1 (25x18),
+        // one per clock, summed in its post-adder (P = Z + M):
+        //   p1 = al*bl, p2 = (p1 >>> 17) + al*bh, p3 = p2 + ah*bl,
+        //   p4 = (p3 >>> 17) + ah*bh
+        // al, bl: the low 17 bits (unsigned); ah, bh: the high 16 (signed).
+        // Z is 0, P or P >>> 17 (OPMODE), so the sum needs no fabric adder; the
+        // low bits are kept as they shift out: product {p4[29:0], p3[16:0],
+        // p1[16:0]}. The DSP registers its operands (AREG, BREG), product (MREG),
+        // OPMODE and sum (PREG). md_cnt: 1-4 operands in, 2-5 products, 3-6 sums.
+        // p1 clears the old sum, so nothing from before counts.
+        typedef enum logic [2:0] {
+          Z_ZERO = 3'b000,
+          Z_P    = 3'b010,
+          Z_P17  = 3'b110   // P >>> 17
+        } mul_z_t;
+
+        logic signed [24:0] mul_a;  // to the A register: al, al, ah, ah
+        logic signed [17:0] mul_b;  // to the B register: bl, bh, bl, bh
+        mul_z_t             mul_z;  // to the OPMODE register: for the product
+        logic [47:0] mul_p;  // the P register
+        logic [16:0] mul_lo, mul_mid;  // p1[16:0], p3[16:0]
+        logic [17:0] NC_mul_p;  // above bit 63 of the product
+        assign       NC_mul_p = mul_p[47:30];
+
+        assign mul_a    = (md_cnt >= 6'd3) ? {{10{a_sx}}, rs1_reg[31:17]} : {8'd0, rs1_reg[16:0]};
+        assign mul_b    = md_cnt[0]
+                        ? {1'b0, rs2_reg[16:0]}
+                        : {{3{b_sx}}, rs2_reg[31:17]};
+
+        always_comb begin : _mul_z
+          unique case (md_cnt)
+            6'd3, 6'd5: mul_z = Z_P17;
+            6'd4:       mul_z = Z_P;
+            default:    mul_z = Z_ZERO;  // md_cnt 2: p1
+          endcase
+        end : _mul_z
+
+        always_ff @(posedge clk) begin : _mul_bits
+          if (mul_ce & (md_cnt == 6'd4)) begin
+            mul_lo <= mul_p[16:0];
+          end
+          if (mul_ce & (md_cnt == 6'd6)) begin
+            mul_mid <= mul_p[16:0];
+          end
+        end : _mul_bits
+
+        if (USE_DSP48E1 == 1'b1) begin : g_dsp48e1
+          // the Xilinx 7-series primitive: A/B, M, OPMODE and P registers
+          logic [29:0] NC_acout;
+          logic [17:0] NC_bcout;
+          logic [47:0] NC_pcout;
+          logic [ 3:0] NC_carryout;
+          logic NC_carrycascout, NC_multsignout, NC_overflow, NC_underflow;
+          logic NC_patterndetect, NC_patternbdetect;
+
+          logic [29:0] mul_a_dsp;  // A: 30 bits, mul_a sign-extended
+          assign       mul_a_dsp = {{5{mul_a[24]}}, mul_a};
+
+          DSP48E1 #(
+              .A_INPUT       ("DIRECT"),
+              .B_INPUT       ("DIRECT"),
+              .USE_DPORT     ("FALSE"),
+              .USE_MULT      ("MULTIPLY"),
+              .USE_SIMD      ("ONE48"),
+              .AREG          (1),
+              .ACASCREG      (1),
+              .BREG          (1),
+              .BCASCREG      (1),
+              .MREG          (1),
+              .PREG          (1),
+              .OPMODEREG     (1),
+              .ALUMODEREG    (1),
+              .INMODEREG     (1),
+              .CARRYINREG    (1),
+              .CARRYINSELREG (1),
+              .CREG          (0),
+              .DREG          (0),
+              .ADREG         (0)
+          ) u_dsp (
+              .CLK            (clk),
+              .A              (mul_a_dsp),
+              .B              (mul_b),
+              .C              (48'd0),
+              .D              (25'd0),
+              .OPMODE         ({mul_z, 4'b0101}),  // X = M, Y = M
+              .ALUMODE        (4'b0000),           // Z + X + Y + CIN
+              .INMODE         (5'b00000),          // A2 * B2
+              .CARRYIN        (1'b0),
+              .CARRYINSEL     (3'b000),
+              .CEA1           (1'b0),
+              .CEA2           (mul_ce),
+              .CEB1           (1'b0),
+              .CEB2           (mul_ce),
+              .CEM            (mul_ce),
+              .CEP            (mul_ce),
+              .CECTRL         (mul_ce),
+              .CEALUMODE      (1'b1),
+              .CEINMODE       (1'b1),
+              .CECARRYIN      (1'b1),
+              .CEC            (1'b0),
+              .CED            (1'b0),
+              .CEAD           (1'b0),
+              .RSTA           (1'b0),
+              .RSTB           (1'b0),
+              .RSTM           (1'b0),
+              .RSTP           (1'b0),
+              .RSTC           (1'b0),
+              .RSTD           (1'b0),
+              .RSTCTRL        (1'b0),
+              .RSTALUMODE     (1'b0),
+              .RSTINMODE      (1'b0),
+              .RSTALLCARRYIN  (1'b0),
+              .ACIN           (30'd0),
+              .BCIN           (18'd0),
+              .PCIN           (48'd0),
+              .CARRYCASCIN    (1'b0),
+              .MULTSIGNIN     (1'b0),
+              .P              (mul_p),             //o
+              .ACOUT          (NC_acout),          //o
+              .BCOUT          (NC_bcout),          //o
+              .PCOUT          (NC_pcout),          //o
+              .CARRYOUT       (NC_carryout),       //o
+              .CARRYCASCOUT   (NC_carrycascout),   //o
+              .MULTSIGNOUT    (NC_multsignout),    //o
+              .OVERFLOW       (NC_overflow),       //o
+              .UNDERFLOW      (NC_underflow),      //o
+              .PATTERNDETECT  (NC_patterndetect),  //o
+              .PATTERNBDETECT (NC_patternbdetect)  //o
+          );
+        end : g_dsp48e1
+        else begin : g_mul_rtl
+          // portable: the same registers and timing in plain RTL
+          logic signed [24:0] mul_a_reg;
+          logic signed [17:0] mul_b_reg;
+          logic signed [42:0] mul_m;
+          mul_z_t             mul_z_reg;
+
+          // OPMODE: selects the sum, reset
+          always_ff @(negedge arst_n or posedge clk) begin : _mul_z_reg
+            if (arst_n == LO) begin
+              mul_z_reg <= Z_ZERO;
+            end
+            else if (mul_ce) begin
+              mul_z_reg <= mul_z;
+            end
+          end : _mul_z_reg
+
+          always_ff @(posedge clk) begin : _mul
+            if (mul_ce) begin
+              mul_a_reg <= mul_a;
+              mul_b_reg <= mul_b;
+              mul_m     <= mul_a_reg * mul_b_reg;
+              unique case (mul_z_reg)
+                Z_P:     mul_p <= mul_p + 48'(mul_m);
+                Z_P17:   mul_p <= ($signed(mul_p) >>> 17) + 48'(mul_m);
+                default: mul_p <= 48'(mul_m);
+              endcase
+            end
+          end : _mul
+        end : g_mul_rtl
+
+        always_comb begin : _mul_res
+          if (md_f3[1:0] == 2'b00) begin
+            mul_res = {mul_mid[14:0], mul_lo};  // MUL: the low word
+          end
+          else begin
+            mul_res = {mul_p[29:0], mul_mid[16:15]};
+          end
+        end : _mul_res
+      end : g_mul17
 
       //--- DIV, DIVU, REM, REMU ------------------------------------------
       // Restoring division of the magnitudes, one quotient bit per clock,

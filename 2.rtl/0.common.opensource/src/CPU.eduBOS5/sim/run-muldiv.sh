@@ -6,13 +6,17 @@
 # RV32M test of eduBOS5 (USE_HW_MUL=1, tb_muldiv.sv): all 8 M instructions on
 # corner and random operands against a reference, and a fixed count of clocks
 # per instruction. Both pipelines, and the 3-stage with RF_SYNC_READ, each
-# with STORE_WAITS_RDY 0 and 1, in
-# Verilator, the multiplier in RTL (USE_DSP48E1=0). Icarus (after sv2v) runs
-# fewer random vectors, with the RTL multiplier and, given AMD's simulation
-# model, with the DSP48E1 primitive (USE_DSP48E1=1).
+# with STORE_WAITS_RDY 0 and 1 and with both multipliers (MUL_33X33 0 and 1),
+# in Verilator, in RTL (USE_DSP48E1=0). Icarus (after sv2v) runs fewer random
+# vectors, with both RTL multipliers and, given AMD's simulation model, with
+# the DSP48E1 primitive (USE_DSP48E1=1).
 #
-# usage: [N_RAND=<n>] [IVL_RAND=<n>] [UNISIMS=<Vivado>/data/verilog/src] bash run-muldiv.sh
-#   UNISIMS  holds unisims/DSP48E1.v and glbl.v; default: from XILINX_VIVADO
+# usage: [N_RAND=<n>] [IVL_RAND=<n>] [UNISIMS=<Vivado>/data/verilog/src]
+#        [SIM_TIMEOUT=<s>] bash run-muldiv.sh
+#   UNISIMS      holds unisims/DSP48E1.v and glbl.v; default: from XILINX_VIVADO
+#   SIM_TIMEOUT  seconds a simulation may take (1200)
+# Exits 1 if any configuration does not build, crashes, hangs, reports a
+# failure or does not end in its PASS line.
 # Needs verilator, and iverilog/vvp with sv2v for the Icarus runs.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -21,38 +25,70 @@ SRC=("$C"/edubos5_pkg.sv "$C"/edubos5_rf.sv "$C"/edubos5_alu.sv "$C"/edubos5.sv 
 N_RAND=${N_RAND:-20000}
 IVL_RAND=${IVL_RAND:-500}
 UNISIMS=${UNISIMS:-${XILINX_VIVADO:+$XILINX_VIVADO/data/verilog/src}}
+SIM_TIMEOUT=${SIM_TIMEOUT:-1200}
 W=$(mktemp -d /tmp/muldiv_edubos5.XXXX)
 cd "$W"
+fails=0
 
-for cfg in 0:0 1:0 1:1; do  # EN_WAIT4REGS:RF_SYNC_READ
-  en=${cfg%:*}
-  rs=${cfg#*:}
-  for sw in 0 1; do
-    echo "== Verilator, EN_WAIT4REGS=$en RF_SYNC_READ=$rs STORE_WAIT=$sw"
-    verilator --binary --timing --timescale 1ns/10ps -Wno-fatal -Wno-lint -Wno-style -DRISCV_FORMAL \
-      -GEN_WAIT4REGS=$en -GRF_SYNC_READ=$rs -GSTORE_WAIT=$sw -GN_RAND="$N_RAND" \
-      --top-module tb_muldiv -Mdir vl_$en${rs}_$sw "${SRC[@]}" > vl_$en${rs}_$sw.log 2>&1
-    ./vl_$en${rs}_$sw/Vtb_muldiv | grep -E '^(funct3|reuse|PASS|FAIL)'
+build_failed() {  # log
+  echo "FAIL: the build, see $W/$1"
+  fails=$((fails + 1))
+}
+
+sim() {  # log, command: a pass is exit 0, the bench's PASS line and no FAIL
+  local out=$1 rc=0
+  shift
+  timeout "$SIM_TIMEOUT" "$@" > $out 2>&1 || rc=$?
+  grep -E '^(funct3|reuse|PASS|FAIL)' $out || true
+  if [ $rc != 0 ] || ! grep -q -E '^PASS: .* 0 errors, ' $out || grep -q -E '^FAIL|%(Error|Fatal)' $out; then
+    echo "FAIL: this configuration (exit $rc, 124 = timeout), see $W/$out"
+    fails=$((fails + 1))
+  fi
+}
+
+for m33 in 0 1; do
+  for cfg in 0:0 1:0 1:1; do  # EN_WAIT4REGS:RF_SYNC_READ
+    en=${cfg%:*}
+    rs=${cfg#*:}
+    for sw in 0 1; do
+      echo "== Verilator, EN_WAIT4REGS=$en RF_SYNC_READ=$rs STORE_WAIT=$sw MUL_33X33=$m33"
+      t=vl_$en${rs}_${sw}_$m33
+      if verilator --binary --timing --timescale 1ns/10ps -Wno-fatal -Wno-lint -Wno-style -DRISCV_FORMAL \
+        -GEN_WAIT4REGS=$en -GRF_SYNC_READ=$rs -GSTORE_WAIT=$sw -GMUL_33X33=$m33 -GN_RAND="$N_RAND" \
+        --top-module tb_muldiv -Mdir $t "${SRC[@]}" > $t.log 2>&1; then
+        sim $t.out ./$t/Vtb_muldiv
+      else
+        build_failed $t.log
+      fi
+    done
   done
 done
 
 if command -v iverilog > /dev/null && command -v sv2v > /dev/null; then
   sv2v -DRISCV_FORMAL "${SRC[@]}" > all.v
   echo "+timescale+1ns/1ps" > timescale.cf
-  DSPS=0
-  [ -n "$UNISIMS" ] && [ -f "$UNISIMS/unisims/DSP48E1.v" ] && DSPS="0 1"
-  for dsp in $DSPS; do
+  MULS="0:0 0:1"  # USE_DSP48E1:MUL_33X33
+  [ -n "$UNISIMS" ] && [ -f "$UNISIMS/unisims/DSP48E1.v" ] && MULS="$MULS 1:0"
+  for mul in $MULS; do
+    dsp=${mul%:*}
+    m33=${mul#*:}
     for cfg in 0:0 1:0 1:1; do  # EN_WAIT4REGS:RF_SYNC_READ
       en=${cfg%:*}
       rs=${cfg#*:}
-      echo "== Icarus, EN_WAIT4REGS=$en RF_SYNC_READ=$rs USE_DSP48E1=$dsp"
+      echo "== Icarus, EN_WAIT4REGS=$en RF_SYNC_READ=$rs USE_DSP48E1=$dsp MUL_33X33=$m33"
+      t=ivl_$en${rs}_$dsp$m33
       lib=()
       [ "$dsp" = 1 ] && lib=(-s glbl "$UNISIMS/unisims/DSP48E1.v" "$UNISIMS/glbl.v")
-      iverilog -g2012 -c timescale.cf -P tb_muldiv.EN_WAIT4REGS=$en -P tb_muldiv.RF_SYNC_READ=$rs \
-        -P tb_muldiv.N_RAND="$IVL_RAND" -P tb_muldiv.USE_DSP48E1=$dsp -s tb_muldiv \
-        -o ivl_$en${rs}_$dsp.vvp all.v "${lib[@]}" > ivl_$en${rs}_$dsp.log 2>&1
-      vvp -n ivl_$en${rs}_$dsp.vvp | grep -E '^(funct3|reuse|PASS|FAIL)'
+      if iverilog -g2012 -c timescale.cf -P tb_muldiv.EN_WAIT4REGS=$en -P tb_muldiv.RF_SYNC_READ=$rs \
+        -P tb_muldiv.N_RAND="$IVL_RAND" -P tb_muldiv.USE_DSP48E1=$dsp -P tb_muldiv.MUL_33X33=$m33 \
+        -s tb_muldiv -o $t.vvp all.v "${lib[@]}" > $t.log 2>&1; then
+        sim $t.out vvp -n $t.vvp
+      else
+        build_failed $t.log
+      fi
     done
   done
 fi
 echo "work folder: $W"
+echo "run-muldiv: $fails configurations failed"
+[ $fails = 0 ]

@@ -119,7 +119,7 @@ muldiv() {  # name: eduBOS5's RV32M bench, every configuration PASS, none FAIL
     local n=$1 t0=$SECONDS ok=0 np nf
     bash ../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-muldiv.sh > $LOG/$n.log 2>&1 && ok=1
     np=$(grep -a -c '^PASS' $LOG/$n.log); nf=$(grep -a -c '^FAIL' $LOG/$n.log)
-    [ "$nf" = 0 ] && [ "$np" -ge 4 ] || ok=0
+    [ "$nf" = 0 ] && [ "$np" -ge 12 ] || ok=0
     result $n $((SECONDS - t0)) $ok "run-muldiv.sh (eduBOS5 RV32M)" "$np PASS, $nf FAIL"
 }
 
