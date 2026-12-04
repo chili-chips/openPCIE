@@ -31,7 +31,8 @@
 #   EN_WAIT4REGS  0 (default): the 2-stage core; 1: the 3-stage core
 #   jobs          parallel checks (default: all CPUs)
 #   checks        make targets, e.g. "insn_add_ch0 reg_ch0" (default: all)
-# Results: the work folder printed at the end, one folder per check.
+# Results: the work folder printed at the end, one folder per check. Exits 1 unless
+# every check passes; without LEGAL=1 (no traps in eduBOS5) some do not.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 C=$HERE/..
@@ -82,11 +83,21 @@ if [ "${MODE:-}" = cover ]; then
   sed -i "s/^abc bmc3$/smtbmc z3/" checks/*.sby
 fi
 make -C checks -k -j"$JOBS" $CHECKS > make.log 2>&1 || true
-for d in checks/*/; do
-  s=$(cat "$d/status" 2>/dev/null || echo "NONE")
-  echo "$(basename "$d") $s"
-done | sort -k2 | awk '{print} {n[$2]++} END {for (s in n) printf "== %s: %d\n", s, n[s]}'
+# the verdict: every check asked for has a status file that says PASS. A check
+# that never started has no folder, so go by the .sby files, not by the folders
+[ -n "$CHECKS" ] || CHECKS=$(cd checks && ls -- *.sby | sed 's/\.sby$//')
+res=$(for c in $CHECKS; do
+  s=$(cat "checks/$c/status" 2>/dev/null) || s=
+  echo "$c ${s:-NONE}"
+done)
+echo "$res" | sort -k2 | awk '{print} {n[$2]++} END {for (s in n) printf "== %s: %d\n", s, n[s]}'
 echo "work folder: $W/cores/edubos5"
+bad=$(echo "$res" | awk '$2 != "PASS"' | wc -l)
+if [ "$bad" != 0 ]; then
+  echo "FAILED: $bad of $(echo "$res" | wc -l) checks did not pass (NONE: no result, see make.log)"
+  exit 1
+fi
+echo "PASSED: $(echo "$res" | wc -l) checks"
 
 # -----------------------------------------------------------------------------
 # Project:     openPCIE
