@@ -275,6 +275,29 @@ EOF
   found tags < tags.log
 }
 
+# LintCrux (CI, lintcrux_build/run-lintcrux.sh) runs the same Verilator with a
+# waiver list of its own, lintcrux.vlt. A warning accepted here and not there
+# turns CI red, and this lint would not show it: so lint once more with that
+# list, and report what it leaves of our accepted warnings. Only in the default
+# configuration, the one LintCrux lints
+lintcrux_step() {
+  local vlt=$HERE/../lintcrux_build/lintcrux.vlt
+  [ -f "$vlt" ] && [ "$LANES" = 4 ] && [ -z "$GEN" ] && [ -z "$VL_DEFS" ] && [ $CPU = edubos5 ] || return 0
+  # the sources have relative paths here: src/x.sv is LintCrux's */src/x.sv, and
+  # csr.sv its */csr_build/generated-files/csr.sv
+  sed -E -e 's#-file "\*/csr_build/generated-files/#-file "#' -e 's#-file "\*/#-file "*#' \
+    "$vlt" > lintcrux.vlt
+  "$VERILATOR" --lint-only -Wall -Wno-fatal --top-module $TOP -DSYN_YOSYS_BUG -DPCIE_LANES=$LANES \
+    -Isrc -I$P waive.vlt lintcrux.vlt bb.sv $SV $SHIMS > lintcrux.log 2>&1
+  if [ $? -ne 0 ] && ! grep -q '^%' lintcrux.log; then
+    echo "lintcrux.vlt: Verilator does not run with it, see lintcrux.log"
+  fi
+  grep -E '^%Error' lintcrux.log | grep -F -x -v -f <(grep -E '^%Error' verilator.log; echo '#') |
+    sed 's/^/lintcrux.vlt: /'
+  grep -E '^%Warning' lintcrux.log | grep -E -f <(waivers verilator) |
+    sed 's/^%Warning-/lintcrux.vlt does not accept what run-lint-waivers.txt does: /'
+}
+
 run_verilator() {
   have "$VERILATOR" || { skip verilator "$VERILATOR not found"; return; }
   bb || { skip verilator "no Xilinx stubs (yosys-config or XILINX_BB)"; return; }
@@ -286,7 +309,8 @@ EOF
   "$VERILATOR" --lint-only -Wall -Wno-fatal --top-module $TOP -DSYN_YOSYS_BUG -DPCIE_LANES=$LANES ${GEN:+-DPCIE_GEN=$GEN} $VL_DEFS \
     -Isrc -I$P waive.vlt bb.sv $SV $SHIMS > verilator.log 2>&1
   local rc=$?
-  found verilator < <(grep -E '^%(Warning|Error)' verilator.log)
+  lintcrux_step > lintcrux.step
+  found verilator < <(grep -E '^%(Warning|Error)' verilator.log; cat lintcrux.step)
   exit_check verilator $rc
 }
 
