@@ -50,7 +50,7 @@ Cycles per instruction (`EN_WAIT4REGS` selects the pipeline):
 
 The 3-stage is built for Fmax: `FETCH_INSTR` fetches `pc + 1`, so the RAM address never waits for the ALU, and a jump refetches from its target (`FETCH_TARGET`, 1 cycle); the ALU registers the shift result, like add and sub. The 2-stage has neither.
 
-Both take the `jal`/`jalr` return address from a register (`link_pc`, 30 flops), not from `pc + 4` in the write clock: no adder before the register file write, no extra clock. A Gowin GW2A design at 108 MHz needed it.
+Both take the `jal`/`jalr` return address from a register (`pc4ret`, 30 flops), not from `pc + 4` in the write clock: no adder before the register file write, no extra clock. A Gowin GW2A design at 108 MHz needed it.
 
 eduBOS5 registers `dmem_vld`, so a load requests in `WAIT_DATA`; the SOC adds one `WAIT_DATA` cycle (SOC figures measured on the RTL). Stores do not wait (`STORE_WAITS_RDY=0`: default, and the openPCIE SOC). With `STORE_WAITS_RDY=1`, each clock without `dmem_rdy` adds one.
 
@@ -395,7 +395,7 @@ cd 5.sim && make run CORE=edubos5_3stg USRSIMOPTS="--define EDUBOS5_MCP_CHECK"
 
 Vivado XSIM checks the assertions on every clock of the firmware run: 0 errors. Verilator 5.052 accepts them too (`--assert`).
 
-The same define also checks that `link_pc` is `pc + 1` whenever the register file is written (`a_link_pc`).
+The same define also checks that `pc4ret` is `pc + 1` whenever the register file is written (`a_pc4ret`).
 
 **Limit: coverage.** A simulator checks only what it runs; a sequence the firmware never runs is never checked.
 

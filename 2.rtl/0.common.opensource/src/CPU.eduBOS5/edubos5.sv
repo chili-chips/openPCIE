@@ -104,7 +104,7 @@ module edubos5
 
   cpu_pc_t   pc;
   cpu_pc_t inc_pc, next_pc, pc_imm, pc_auipc;
-  cpu_pc_t link_pc;  // pc + 1 (pc + 4), registered: the JAL/JALR return address
+  cpu_pc_t pc4ret;  // pc + 1 (pc + 4), registered: the JAL/JALR return address
   logic    pc_jump;  // next_pc is not inc_pc: JAL, JALR, a taken branch
 
   // STOREs wait on dmem_rdy only with STORE_WAITS_RDY (store_stall below)
@@ -502,11 +502,11 @@ module edubos5
   // The JAL/JALR return address from a flop, so no adder before the register
   // file write. It loads every clock; pc changes only at the edge that ends
   // FETCH_INSTR, and FETCH_INSTR never follows FETCH_INSTR (store_stall holds
-  // pc and the state alike), so in FETCH_INSTR, the write, link_pc is pc + 1
+  // pc and the state alike), so in FETCH_INSTR, the write, pc4ret is pc + 1
   // of this instruction. No extra clock
-  always_ff @(posedge clk) begin : _link_pc
-    link_pc <= inc_pc;
-  end : _link_pc
+  always_ff @(posedge clk) begin : _pc4ret
+    pc4ret <= inc_pc;
+  end : _pc4ret
 
   always_comb begin : _rf_writeback
     rf_we = (state == FETCH_INSTR) & (instr.grp.reg2reg.rd != '0)  //RF[0] is not writable!
@@ -515,7 +515,7 @@ module edubos5
               instr_decode_reg.AUIPC, instr_decode_reg.LUI, instr_decode_reg.CNT,
               instr_decode_reg.LOAD & dmem_rdy_reg};  //Dont change to FETCH_INSTR
     unique if (instr_decode_reg.JAL | instr_decode_reg.JALR) begin
-      rf_wdat = {link_pc, 2'd0};  // JUMP: Save return PC address
+      rf_wdat = {pc4ret, 2'd0};  // JUMP: Save return PC address
     end
     else if (instr_decode_reg.AUIPC) begin
       rf_wdat = {pc_auipc, 2'b0};
@@ -1217,11 +1217,11 @@ module edubos5
   end
 
   // The return address register holds pc + 1 when the register file is written
-  a_link_pc :
+  a_pc4ret :
   assert property (@(posedge clk) disable iff (!arst_n)
-      state == FETCH_INSTR |-> link_pc == inc_pc)
+      state == FETCH_INSTR |-> pc4ret == inc_pc)
   else begin
-    $error("EDUBOS5_MCP_CHECK: link_pc is not pc + 1 in FETCH_INSTR, pc %h", {pc, 2'b00});
+    $error("EDUBOS5_MCP_CHECK: pc4ret is not pc + 1 in FETCH_INSTR, pc %h", {pc, 2'b00});
   end
 
   // RF_SYNC_READ: the register file reads change only at the edge that ends
@@ -1255,8 +1255,8 @@ module edubos5
       assert (`EDUBOS5_MCP_SOURCE == $past(`EDUBOS5_MCP_SOURCE) || $past(state) == FETCH_INSTR ||
               $past(state) == FETCH_TARGET);
     end
-    // pc holds from the clock before FETCH_INSTR, so link_pc, loaded then, is
-    // pc + 1 (a_link_pc, without the adder, which a SAT engine is slow on)
+    // pc holds from the clock before FETCH_INSTR, so pc4ret, loaded then, is
+    // pc + 1 (a_pc4ret, without the adder, which a SAT engine is slow on)
     if ($past(fv_on) && state == FETCH_INSTR) begin
       assert (pc == $past(pc));
     end
