@@ -19,6 +19,10 @@ lint_off -rule PINCONNECTEMPTY
 // No-connect signals
 lint_off -rule UNUSEDSIGNAL -file "*" -match "*'NC_*'"
 
+// The logic analyzer's probes: read only with FCAPZ=1, the lint runs FCAPZ=0
+lint_off -rule UNUSEDSIGNAL -file "*/src/RC_opensource.sv" -match "Signal is not used: 'fw_result'"
+lint_off -rule UNUSEDSIGNAL -file "*/src/RC_opensource.sv" -match "Signal is not used: 'pl_ltssm_state'"
+
 // Header and descriptor fields a block does not read, by name (RTL rules)
 lint_off -rule UNUSEDSIGNAL -file "*" -match "Bits of * are not used: '*_hdr_*'*"
 lint_off -rule UNUSEDSIGNAL -file "*" -match "Bits of * are not used: '*_dw?'*"
