@@ -224,7 +224,7 @@ endif
 # --------------------------------------------
 # Simulator
 # --------------------------------------------
-# SIM: xsim (default), or janushdl: JanusHDL (jhdl 0.22 or later; free, closed
+# SIM: xsim (default), or janushdl: JanusHDL (jhdl 0.26 or later; free, closed
 # source), for make, make run and make regress with RC=model, PHY=none or core.
 # It compiles the sources at each run and loads VProc.so as a DPI-C library.
 # RC=hm and PHY=hm need the hard macro's secureip model, which JanusHDL cannot
@@ -549,11 +549,13 @@ SIMEXE          ?= xsim
 # Flags for JanusHDL (SIM=janushdl): the defines of ANALYSEFLAGS and xvlog.defines
 # as +define+, and the source list of TB_PRJ with full paths (obj/jhdl.f), as
 # make regress runs it from obj/regress/<seed>/
+# --xprop merge: an if or a case on X runs every branch and merges the
+# results, and the run lists where that happened (jhdl 0.26 or later)
 JHDL            ?= jhdl
 JHDL_F           = $(VOBJDIR)/jhdl.f
 JHDL_DEFS        = $(filter-out --define -i $(VIP_DIR)/hdl/headers $(VIP_DIR)/hdl -f xvlog.defines --prj $(VOBJDIR)/$(TB_PRJ),$(ANALYSEFLAGS)) \
                    PCIE_LANES=$(SIM_LANES) PCIE_GEN=$(SIM_GEN) $(if $(filter 4,$(SIM_LANES)),PIPE_X4)
-JHDLFLAGS        = --top $(TB_NAME) --timescale $(TIMESCALE) $(addprefix +define+,$(JHDL_DEFS)) +incdir+$(VIP_DIR)/hdl/headers +incdir+$(VIP_DIR)/hdl -f $(JHDL_F) \
+JHDLFLAGS        = --top $(TB_NAME) --timescale $(TIMESCALE) --xprop merge $(addprefix +define+,$(JHDL_DEFS)) +incdir+$(VIP_DIR)/hdl/headers +incdir+$(VIP_DIR)/hdl -f $(JHDL_F) \
                    --sv-lib $(VPROC_SO) $(addprefix +,$(PLUSARGS))
 
 # What make run and make regress start
@@ -776,7 +778,7 @@ help:
 	@$(info $(SPC) $(SPC) $(SPC)   vproc  the 3.sw firmware, compiled for the host (usercode/VUserMain0.cpp))
 	@$(info $(SPC) $(SPC) $(SPC)   iss    the rv32 ISS, executing firmware.elf)
 	@$(info $(SPC) $(SPC) CORE:         edubos5, edubos5_3stg or picorv32: the RTL core, or the ISS timing model (default edubos5, at x4 Gen2 edubos5_3stg))
-	@$(info $(SPC) $(SPC) SIM:          xsim, or janushdl (JanusHDL, jhdl 0.22 or later) for make, run and regress with RC=model, PHY=none or core (default xsim))
+	@$(info $(SPC) $(SPC) SIM:          xsim, or janushdl (JanusHDL, jhdl 0.26 or later) for make, run and regress with RC=model, PHY=none or core (default xsim))
 	@$(info $(SPC) $(SPC) RC:           hm (the RC_opensource DUT, tb.sv) or model (the Artix-7 RC model, tb_rc.sv; direct) (default hm))
 	@$(info $(SPC) $(SPC) IFACE:        with RC=model: pipe, or serial (the serial line, 8b/10b and scrambling on; tb_rc_serial.sv) (default pipe))
 	@$(info $(SPC) $(SPC) PHY:          with RC=model IFACE=pipe: none; core (the RC model as the MAC of pipe_phy_core, through pipe_mac_adapter); hm (the same in the hard macro's socket, tb_socket.sv) (default none))

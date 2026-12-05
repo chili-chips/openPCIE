@@ -12,17 +12,25 @@
 # the DSP48E1 primitive (USE_DSP48E1=1).
 #
 # usage: [N_RAND=<n>] [IVL_RAND=<n>] [UNISIMS=<Vivado>/data/verilog/src]
-#        [SIM_TIMEOUT=<s>] bash run-muldiv.sh
+#        [SEED=<n>|off] [SIM_TIMEOUT=<s>] bash run-muldiv.sh
+#   SEED         Verilator: the random start values of the registers (a missing
+#                reset shows) and the random operands (default: a random seed,
+#                printed); off: the registers start at 0
 #   UNISIMS      holds unisims/DSP48E1.v and glbl.v; default: from XILINX_VIVADO
 #   SIM_TIMEOUT  seconds a simulation may take (1200)
 # Exits 1 if any configuration does not build, crashes, hangs, reports a
 # failure or does not end in its PASS line.
-# Needs verilator, and iverilog/vvp with sv2v for the Icarus runs.
+# Needs verilator, and iverilog/vvp with sv2v for the Icarus runs. main() is
+# vmain.cpp: the assertions go on after the reset (tb_muldiv.sv).
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 C=$HERE/..
 SRC=("$C"/edubos5_pkg.sv "$C"/edubos5_rf.sv "$C"/edubos5_alu.sv "$C"/edubos5.sv "$HERE"/tb_muldiv.sv)
 N_RAND=${N_RAND:-20000}
+SEED=${SEED:-$((RANDOM + 1))}
+VSEED=(+verilator+rand+reset+2 "+verilator+seed+$SEED")
+[ "$SEED" = off ] && VSEED=()
+echo "SEED=$SEED"
 IVL_RAND=${IVL_RAND:-500}
 UNISIMS=${UNISIMS:-${XILINX_VIVADO:+$XILINX_VIVADO/data/verilog/src}}
 SIM_TIMEOUT=${SIM_TIMEOUT:-1200}
@@ -53,10 +61,10 @@ for m33 in 0 1; do
     for sw in 0 1; do
       echo "== Verilator, EN_WAIT4REGS=$en RF_SYNC_READ=$rs STORE_WAIT=$sw MUL_33X33=$m33"
       t=vl_$en${rs}_${sw}_$m33
-      if verilator --binary --timing --timescale 1ns/10ps -Wno-fatal -Wno-lint -Wno-style -DRISCV_FORMAL \
-        -GEN_WAIT4REGS=$en -GRF_SYNC_READ=$rs -GSTORE_WAIT=$sw -GMUL_33X33=$m33 -GN_RAND="$N_RAND" \
-        --top-module tb_muldiv -Mdir $t "${SRC[@]}" > $t.log 2>&1; then
-        sim $t.out ./$t/Vtb_muldiv
+      if verilator --cc --exe --build --prefix Vtb --timing --timescale 1ns/10ps -Wno-fatal \
+        -Wno-lint -Wno-style -DRISCV_FORMAL -GEN_WAIT4REGS=$en -GRF_SYNC_READ=$rs -GSTORE_WAIT=$sw -GMUL_33X33=$m33 -GN_RAND="$N_RAND" \
+        --top-module tb_muldiv -Mdir $t "${SRC[@]}" "$HERE"/vmain.cpp > $t.log 2>&1; then
+        sim $t.out ./$t/Vtb "${VSEED[@]}"
       else
         build_failed $t.log
       fi

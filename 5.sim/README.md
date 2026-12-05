@@ -841,7 +841,7 @@ Command line configurable variables:
      vproc  the 3.sw firmware, compiled for the host (usercode/VUserMain0.cpp)
      iss    the rv32 ISS, executing firmware.elf
   CORE:         edubos5, edubos5_3stg or picorv32: the RTL core, or the ISS timing model (default edubos5, at x4 Gen2 edubos5_3stg)
-  SIM:          xsim, or janushdl (JanusHDL, jhdl 0.22 or later) for make, run and regress with RC=model, PHY=none or core (default xsim)
+  SIM:          xsim, or janushdl (JanusHDL, jhdl 0.26 or later) for make, run and regress with RC=model, PHY=none or core (default xsim)
   RC:           hm (the RC_opensource DUT, tb.sv) or model (the Artix-7 RC model, tb_rc.sv; direct) (default hm)
   IFACE:        with RC=model: pipe, or serial (the serial line, 8b/10b and scrambling on; tb_rc_serial.sv) (default pipe)
   PHY:          with RC=model IFACE=pipe: none; core (the RC model as the MAC of pipe_phy_core, through pipe_mac_adapter); hm (the same in the hard macro's socket, tb_socket.sv) (default none)
@@ -1170,7 +1170,7 @@ make run RC=model A7RC=1                           # literal: only what the lab 
 make run RC=model SIM=janushdl                     # in JanusHDL; also make regress
 ```
 
-`SIM=janushdl` runs the models in [JanusHDL](https://que.no/janushdl/) (`jhdl` 0.22 or later; free, closed source), which loads the same `VProc.so` as a DPI-C library. On 0.22.0, x1, `PHY=none` (37 s) and `PHY=core` (45 s) pass: 59 rules, 0 violations, firmware result `0x0000face`. `RC=hm` and `PHY=hm` need the encrypted hard macro model, which JanusHDL cannot decrypt.
+`SIM=janushdl` runs the models in [JanusHDL](https://que.no/janushdl/) (`jhdl` 0.26 or later, with `--xprop merge`; free, closed source), which loads the same `VProc.so` as a DPI-C library. On 0.22.0, x1, `PHY=none` (37 s) and `PHY=core` (45 s) pass: 59 rules, 0 violations, firmware result `0x0000face`. `RC=hm` and `PHY=hm` need the encrypted hard macro model, which JanusHDL cannot decrypt.
 
 #### Drive and check
 

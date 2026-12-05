@@ -8,12 +8,19 @@
 # Both pipelines, and the 3-stage with RF_SYNC_READ; `define RISCV_FORMAL
 # (RVFI outputs on).
 #
-# usage: bash run-power-up.sh
+# usage: [SEED=<n>|off] bash run-power-up.sh
+#   SEED  Verilator: the random start values of the registers (default: a
+#         random seed, printed); off: they start at 0. main() is vmain.cpp:
+#         the assertions stay off, the run ends before the reset acts.
 # Needs iverilog/vvp, sv2v and verilator on PATH.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 C=$HERE/..
 SRC=("$C"/edubos5_pkg.sv "$C"/edubos5_rf.sv "$C"/edubos5_alu.sv "$C"/edubos5.sv "$HERE"/tb_power_up.sv)
+SEED=${SEED:-$((RANDOM + 1))}
+VSEED=(+verilator+rand+reset+2 "+verilator+seed+$SEED")
+[ "$SEED" = off ] && VSEED=()
+echo "SEED=$SEED"
 W=$(mktemp -d /tmp/power_up_edubos5.XXXX)
 cd "$W"
 
@@ -33,9 +40,9 @@ for cfg in 0:0 1:0 1:1; do
   en=${cfg%:*}
   rs=${cfg#*:}
   echo "== Verilator, EN_WAIT4REGS=$en RF_SYNC_READ=$rs"
-  verilator --binary --timing --timescale 1ns/10ps -Wno-fatal -Wno-lint -Wno-style -DRISCV_FORMAL \
-    -GEN_WAIT4REGS=$en -GRF_SYNC_READ=$rs --top-module tb_power_up -Mdir vl_$en$rs "${SRC[@]}" \
-    > vl_$en$rs.log 2>&1
-  ./vl_$en$rs/Vtb_power_up | grep '^t='
+  verilator --cc --exe --build --prefix Vtb --timing --timescale 1ns/10ps -Wno-fatal -Wno-lint \
+    -Wno-style -DRISCV_FORMAL -GEN_WAIT4REGS=$en -GRF_SYNC_READ=$rs --top-module tb_power_up \
+    -Mdir vl_$en$rs "${SRC[@]}" "$HERE"/vmain.cpp > vl_$en$rs.log 2>&1
+  ./vl_$en$rs/Vtb "${VSEED[@]}" | grep '^t='
 done
 echo "work folder: $W"

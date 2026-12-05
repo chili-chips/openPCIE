@@ -65,6 +65,16 @@ module tb_soc
     resetn = 1'b1;
   end
 
+  // Registers may start at random values (SEED in run-soc.sh): vmain.cpp
+  // starts with the assertions off, and they go on here, once the reset has
+  // acted and eduBOS5 has decoded its first instruction (the decode flops
+  // have no reset)
+  initial begin
+    @(posedge resetn);
+    repeat (16) @(posedge clk);
+    $asserton;
+  end
+
   axis_if #(
       .DATA_W (TRN_DATA_W),
       .USER_W ($bits(pcie_tx_tuser_t))
@@ -286,7 +296,10 @@ module tb_soc
     $dumpfile("tb_soc.fst");
     $dumpvars(1, tb_soc);
     fork  // until the firmware is done, 10 ms at most
-      wait (dut.fw_result != 32'h0);
+      begin  // fw_result is reset: before that it may hold its start value
+        @(posedge resetn);
+        wait (dut.fw_result != 32'h0);
+      end
       #10ms;
     join_any
     repeat (20) @(posedge clk);  // the last TLP leaves

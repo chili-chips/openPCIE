@@ -38,6 +38,18 @@ module tb_muldiv;
     #5ns clk = ~clk;
   end
 
+`ifdef VERILATOR  // Icarus has no $asserton, and no random start values
+  // Registers may start at random values (SEED in run-muldiv.sh): vmain.cpp
+  // starts with the assertions off, and they go on here, once the reset has
+  // acted and the core has decoded its first instruction (the decode flops
+  // have no reset)
+  initial begin
+    @(posedge arst_n);
+    repeat (16) @(posedge clk);
+    $asserton;
+  end
+`endif
+
   logic rvfi_valid, rvfi_trap, rvfi_halt, rvfi_intr;
   logic [63:0] rvfi_order;
   logic [31:0] rvfi_insn, rvfi_rs1_rdata, rvfi_rs2_rdata, rvfi_rd_wdata;

@@ -36,6 +36,16 @@ module tb_halt;
     #5ns clk = ~clk;
   end
 
+  // Registers may start at random values (SEED in run-halt.sh): vmain.cpp
+  // starts with the assertions off, and they go on here, once the reset has
+  // acted and the cores have decoded their first instruction (the decode
+  // flops have no reset)
+  initial begin
+    @(posedge arst_n);
+    repeat (16) @(posedge clk);
+    $asserton;
+  end
+
   // what an instruction did, as RVFI shows it
   typedef struct packed {
     logic [63:0] order;
