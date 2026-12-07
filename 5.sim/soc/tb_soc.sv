@@ -56,7 +56,11 @@ module tb_soc
   import pcie_pkg::*;
 ;
   logic clk = 1'b0;
-  logic resetn = 1'b0;
+  // the reset falls at 1 ns, not low from time 0: with registers at random
+  // start values (SEED) an asynchronous reset needs an edge, as the FPGA's
+  // power-up gives it; otherwise the first clock runs unreset
+  logic resetn = 1'b1;
+  initial #1ns resetn = 1'b0;
 
   always #8ns clk = ~clk;  // 62.5 MHz, the x1 user clock
 

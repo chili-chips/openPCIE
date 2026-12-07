@@ -33,7 +33,10 @@ module tb_muldiv;
   localparam int PROG_WORDS = 64;
 
   logic clk = 1'b0;
-  logic arst_n = 1'b0;
+  // the reset falls at 1 ns, not low from time 0: with random start values
+  // (SEED) an asynchronous reset needs an edge before the first clock
+  logic arst_n = 1'b1;
+  initial #1ns arst_n = 1'b0;
   always begin
     #5ns clk = ~clk;
   end

@@ -62,7 +62,16 @@ if [ -z "${YOSYS_ARGS+set}" ]; then  # as run-lint.sh
   fi
 fi
 OPENXC7_PYTHON=${OPENXC7_PYTHON:-python3}
+# the work directory goes when the run passes; when the run fails or is
+# stopped, it stays and its path is printed
+LEQ_PASSED=0
+leq_leave() {
+  if [ $LEQ_PASSED = 1 ]; then rm -rf "$W"
+  else echo "run-leq: work directory kept: $W"; fi
+}
 W=$(mktemp -d); cd "$W"
+trap leq_leave EXIT
+trap 'echo; echo "run-leq: stopped"; exit 130' INT TERM
 cp "$HERE/../sw_build/firmware.hex" .
 
 "$OPENXC7_PYTHON" "$HERE/gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv \
@@ -147,14 +156,15 @@ rc=0
 "$YOSYS" $YOSYS_ARGS -q -l eq.log eq.ys >/dev/null || rc=$?
 grep -E "Found [0-9]+ .equiv|Of those cells|successfully proven|^ERROR" eq.log | tail -3
 grep "Unproven" eq.log | sed -E 's/.*: .([^ ]*)_gold.*/\1/; s/\[[0-9]+\]//g' | sort | uniq -c
-echo "log: $W/eq.log"
 
 # Pass only if Yosys got through equiv_status and proved every $equiv cell
 unproven=$(sed -nE 's/.*Of those cells [0-9]+ are proven and ([0-9]+) are unproven.*/\1/p' eq.log | tail -1)
 if [ $rc -ne 0 ] || [ -z "$unproven" ] || [ "$unproven" -ne 0 ]; then
+  echo "log: $W/eq.log"
   echo "LEQ: FAILED (yosys exit $rc, unproven: ${unproven:-no equiv_status result})"
   exit 1
 fi
+LEQ_PASSED=1
 echo "LEQ: PASS"
 
 # -----------------------------------------------------------------------------

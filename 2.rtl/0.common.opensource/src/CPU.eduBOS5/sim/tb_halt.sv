@@ -31,7 +31,7 @@ module tb_halt;
   localparam int HALT_MAX = 120;  // a divide, and a store the bus holds
 
   logic clk = 1'b0;
-  logic arst_n = 1'b0;
+  logic arst_n = 1'b1;  // falls at 1 ns (the run, below)
   always begin
     #5ns clk = ~clk;
   end
@@ -279,6 +279,9 @@ module tb_halt;
   logic [31:0] save_c[CODE], save_d[DATA];
   int waited, n0;
   initial begin
+    // the first reset falls at 1 ns, not at time 0: with random start values
+    // (SEED) an asynchronous reset needs an edge before the first clock
+    #1ns;
     for (int p = 0; p < N_PROG; p++) begin
       halt     = 1'b0;
       free_run = 1'b0;
