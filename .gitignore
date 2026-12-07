@@ -92,6 +92,7 @@ kibot_*.kicad_pro
 5.sim/xsim.dir/
 5.sim/work/
 5.sim/VProc.so
+5.sim/VProc.vpi
 5.sim/libuser.a
 5.sim/firmware.hex
 5.sim/run_us.cfg
