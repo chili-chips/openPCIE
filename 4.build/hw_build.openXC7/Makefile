@@ -186,11 +186,9 @@ else
 endif
 
 # ---- CSR: soc_csr.sv wraps the register block PeakRDL generates from
-# 4.build/csr_build/csr.rdl. Regenerate it first if csr.rdl changed:
+# 4.build/csr_build/csr.rdl into ../csr_build/generated-files (in
+# 2.rtl/top.filelist). Regenerate it first if csr.rdl changed:
 #   cd .. && make -f MakefileCSR
-CSR_GEN_DIR = ../csr_build/generated-files
-SV_CSR_PKG  = $(CSR_GEN_DIR)/csr_pkg.sv
-SV_CSR      = $(CSR_GEN_DIR)/csr.sv $(SRC_DIR)/soc_csr.sv
 
 # ---- Paths (this Makefile lives in 4.build/hw_build.openXC7/) ---------------
 # COMMON_DIR and RTL_DIR are set by the variant block above.
@@ -257,53 +255,26 @@ FORCE:
 # SOURCE FILES
 # =============================================================================
 
-# Pure Verilog files -- these do not go through sv2v
-#
+# The design: 2.rtl/top.filelist without the other CPU core (sources.sh
+# design_rtl), in its compile order (packages and interfaces first, as sv2v
+# needs). The CPU is SystemVerilog too, so it goes through sv2v with the rest
+SOURCES_SH = . ./sources.sh &&
+SV_ORDERED := $(shell bash -c '$(SOURCES_SH) design_rtl $(abspath ../../2.rtl) $(CPU)')
+$(if $(filter 0,$(.SHELLSTATUS)),,$(error the design list does not render: bash -c '$(SOURCES_SH) design_rtl ../../2.rtl $(CPU)'))
+
+# Pure Verilog files -- these do not go through sv2v: the UNIMACRO shims of
+# this flow, and fpgacapZero's ELA with FCAPZ=1 (src/fcapz.filelist; vendored
+# unmodified, src/fpgacapZero/README.md)
+FCAPZ_V    := $(if $(filter 1,$(FCAPZ)),$(shell bash -c '$(SOURCES_SH) fcapz_rtl $(abspath ../../2.rtl)'))
+FCAPZ_DIR   = $(SRC_DIR)/fpgacapZero
 PURE_V_FILES = \
     unimacro_shim.v \
-    $(if $(filter 1,$(FCAPZ)),$(FCAPZ_V))
+    $(FCAPZ_V)
 
-# fpgacapZero's ELA (FCAPZ=1): the files its RTL integration guide lists for
-# fcapz_ela_xilinx7, vendored unmodified (src/fpgacapZero/README.md)
-FCAPZ_DIR = $(SRC_DIR)/fpgacapZero
-FCAPZ_V   = $(addprefix $(FCAPZ_DIR)/,fcapz_ela_xilinx7.v jtag_tap_xilinx7.v reset_sync.v \
-              jtag_pipe_iface.v jtag_reg_iface.v jtag_burst_read.v fcapz_regbus_mux.v \
-              fcapz_eio.v fcapz_ela.v trig_compare.v dpram.v)
-
-# SystemVerilog, ORDER MATTERS for sv2v:
-#   package -> interfaces -> modules -> soc -> top
-SV_PKG = $(PCIE_DIR)/link_pkg.sv $(PCIE_DIR)/pcie_pkg.sv
-
-SV_IF = \
-    $(PCIE_DIR)/axis_if.sv \
-    $(PCIE_DIR)/trn_if.sv \
-    $(PCIE_DIR)/cfg_if.sv \
-    $(PCIE_DIR)/mem_if.sv \
-    $(PCIE_DIR)/mim_if.sv \
-    $(PCIE_DIR)/gtp_if.sv \
-    $(PCIE_DIR)/pipe_if.sv
-
-# All other .sv from pcie/, excluding the package and the interfaces.
-SV_PCIE_REST = $(filter-out $(SV_PKG) $(SV_IF), $(sort $(wildcard $(PCIE_DIR)/*.sv)))
-
-# The CPU is SystemVerilog (always_ff, typedef enum, unique case), so it goes
-# through sv2v together with the rest of the design.
-EDUBOS5_DIR = $(SRC_DIR)/CPU.eduBOS5
-SV_CPU_picorv32 = $(EDUBOS5_DIR)/edubos5_pkg.sv $(SRC_DIR)/picorv32.CHILI.sv \
-                  $(SRC_DIR)/picorv32_pcpi_mul.sv $(SRC_DIR)/picorv32_pcpi_div.sv  # soc_top imports edubos5_pkg
-SV_CPU_edubos5  = $(addprefix $(EDUBOS5_DIR)/,edubos5_pkg.sv edubos5_rf.sv edubos5_alu.sv edubos5.sv)
-SV_CPU_edubos5_3stg = $(SV_CPU_edubos5)
 CPU_DEFS = $(if $(filter picorv32,$(CPU)),-DSOC_CPU_PICORV32) \
            $(if $(filter edubos5_3stg,$(CPU)),-DSOC_EDUBOS5_3STG) \
            $(if $(filter 0,$(COUNTERS)),-DSOC_NO_COUNTERS) \
            $(if $(filter 0,$(MUL)),-DSOC_NO_MUL)
-
-SV_TOP = \
-    $(SV_CPU_$(CPU)) \
-    $(SRC_DIR)/soc_top.sv \
-    $(SRC_DIR)/$(TOP).sv
-
-SV_ORDERED = $(SV_PKG) $(SV_CSR_PKG) $(SV_IF) $(SV_PCIE_REST) $(SV_CSR) $(SV_TOP)
 
 # =============================================================================
 # PHONY

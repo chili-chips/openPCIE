@@ -168,7 +168,7 @@ job hm-fault-late       1 run SIM_FAULT=late "$@"
 job hm-fault-nocpl      1 run SIM_FAULT=nocpl RUN_US=3000 "$@"
 # openCologne-PCIE's endpoint RTL behind the hard macro (EP=ocp), from the
 # checkout beside this one (or OCP_DIR)
-if [ -f "${OCP_DIR:-$HERE/../../opencologne-pcie}/5.sim/rtl.f" ]; then
+if [ -f "${OCP_DIR:-$HERE/../../opencologne-pcie}/2.rtl/pcie_top.filelist" ]; then
     job hm-ocp          1 run EP=ocp "$@"
 else
     echo "hm-ocp: not run, no openCologne-PCIE checkout in ${OCP_DIR:-$HERE/../../opencologne-pcie} (OCP_DIR)"

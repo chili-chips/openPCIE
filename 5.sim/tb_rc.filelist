@@ -1,0 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// make RC=model (tb_rc.sv): the Artix-7 RC model against the endpoint, models
+// only, no RTL. After openPCIE_BFM's lists (Makefile)
+-F ../2.rtl/0.common.opensource/src/pcie/link.filelist
+tb_rc.sv

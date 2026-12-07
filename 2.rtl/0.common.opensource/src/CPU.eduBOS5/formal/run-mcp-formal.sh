@@ -24,6 +24,8 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 C=$HERE/..
+# the core: edubos5.filelist, rendered by 4.build/hw_build.openXC7/filelist.sh
+CORE=$(bash "$C"/../../../../4.build/hw_build.openXC7/filelist.sh "$C"/edubos5.filelist)
 CHECK=${1:-source}
 RS=""; [ "${RF_SYNC:-0}" = 1 ] && RS="-G RF_SYNC_READ=1"  # source only
 EN=${2:-1}
@@ -38,7 +40,7 @@ cd "$W"
 # Every flip-flop starts at 0, also the hidden $past ones; the harness then
 # resets the core for 2 clocks.
 PREP="read_slang $DEFS -G EN_WAIT4REGS=$EN $RS --top $TOP \
-        $C/edubos5_pkg.sv $C/edubos5_rf.sv $C/edubos5_alu.sv $C/edubos5.sv $HERE/$TOP.sv; \
+        $(echo $CORE) $HERE/$TOP.sv; \
       prep -flatten -top $TOP; memory_map; opt -fast; \
       async2sync; chformal -lower; chformal -assume -early; \
       formalff -clk2ff; setundef -init -zero; opt_clean"

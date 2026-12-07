@@ -23,10 +23,9 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$HERE/../.." && pwd)
-S=$R/2.rtl/0.common.opensource/src
-P=$S/pcie
-E=$S/CPU.eduBOS5
-G=$R/4.build/csr_build/generated-files
+E=$R/2.rtl/0.common.opensource/src/CPU.eduBOS5
+# the sources: tb_soc.filelist (the SOC's lists from 2.rtl, tb_soc.sv)
+SRC=$(bash "$R/4.build/hw_build.openXC7/filelist.sh" "$HERE/tb_soc.filelist")
 B=${SOC_BUILD:-$HOME/.cache/openpcie/soc}
 SEED=${SEED:-$((RANDOM + 1))}
 VSEED=(+verilator+rand+reset+2 "+verilator+seed+$SEED")
@@ -45,10 +44,7 @@ esac
 # Verilator's own default is one)
 verilator --cc --exe --build --prefix Vtb -j "${SOC_JOBS:-0}" --timing --trace-fst -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
   --assert -DSOC_MUL_RTL --top-module tb_soc --Mdir "$B/obj" -o Vtb_soc \
-  "$P/link_pkg.sv" "$P/pcie_pkg.sv" "$G/csr_pkg.sv" "$E/edubos5_pkg.sv" \
-  "$P/axis_if.sv" "$P/cfg_if.sv" "$P/mem_if.sv" \
-  "$E/edubos5_rf.sv" "$E/edubos5_alu.sv" "$E/edubos5.sv" "$G/csr.sv" \
-  "$S/soc_csr.sv" "$S/soc_top.sv" "$HERE/tb_soc.sv" "$E/sim/vmain.cpp" > "$B/build.log" 2>&1 ||
+  $SRC "$E/sim/vmain.cpp" > "$B/build.log" 2>&1 ||
   { tail -20 "$B/build.log"; exit 1; }
 
 fails=0

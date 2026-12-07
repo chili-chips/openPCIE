@@ -16,7 +16,9 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 C=$HERE/..
-SRC=("$C"/edubos5_pkg.sv "$C"/edubos5_rf.sv "$C"/edubos5_alu.sv "$C"/edubos5.sv "$HERE"/tb_power_up.sv)
+# the core (edubos5.filelist, rendered by 4.build/hw_build.openXC7/filelist.sh), the bench
+CORE=$(bash "$C"/../../../../4.build/hw_build.openXC7/filelist.sh "$C"/edubos5.filelist)
+SRC=($CORE "$HERE"/tb_power_up.sv)
 SEED=${SEED:-$((RANDOM + 1))}
 VSEED=(+verilator+rand+reset+2 "+verilator+seed+$SEED")
 [ "$SEED" = off ] && VSEED=()

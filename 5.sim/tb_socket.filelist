@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// make RC=model PHY=hm (tb_socket.sv): the Artix-7 RC model in the hard
+// macro's socket, pcie_top with clk_rst_gen, models in place of pcie_core and
+// phy_top. No SOC. After openPCIE_BFM's lists (Makefile)
+-F ../2.rtl/0.common.opensource/src/pcie/link.filelist
+-F ../2.rtl/0.common.opensource/src/pcie/shared.filelist
+-F ../2.rtl/0.common.opensource/src/pcie/socket.filelist
+
+// the RC model in pcie_core's place, the endpoint in phy_top's
+models/pcie_core.RC-model.sv
+-F ep_pcievhost.filelist
+
+tb_socket.sv

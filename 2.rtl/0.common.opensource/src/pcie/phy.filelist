@@ -1,0 +1,17 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// phy_top: the GTP PHY (GTPE2 lanes, their reset and speed change, the PIPE
+// adapter), after socket.filelist. The co-simulation puts a PIPE model in
+// its place (5.sim/ep_pcievhost.filelist, ep_ocp.filelist)
+gtp_if.sv
+rx_eios_filter.sv
+mac2phy.sv
+speed_ctrl.sv
+phase_align.sv
+chan_retune.sv
+lane_xcvr.sv
+init_ctrl.sv
+gtp_wrapper.sv
+phy_top.sv

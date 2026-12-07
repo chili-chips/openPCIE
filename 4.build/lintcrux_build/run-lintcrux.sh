@@ -72,13 +72,11 @@ SVLINT=$(abs "$SVLINT" SVLINT)
 
 # ---- the project's sources are the design's -----------------------------------
 # openpcie.lintcrux lists the RTL files by hand: they must be those run-lint.sh
-# lints (its SV, CPU=edubos5, and SHIMS), or a new file would go unlinted
-want=$(cd "$REPO" && {
-  S=2.rtl/0.common.opensource/src P=2.rtl/0.common.opensource/src/pcie C=4.build/csr_build/generated-files
-  echo $P/link_pkg.sv $P/pcie_pkg.sv $C/csr_pkg.sv $C/csr.sv $S/soc_csr.sv $S/soc_top.sv $S/RC_opensource.sv
-  ls $P/*.sv $S/CPU.eduBOS5/edubos5*.sv
-  echo 4.build/hw_build.openXC7/unimacro_shim.v
-} | tr ' ' '\n' | grep . | sort -u)
+# lints (sources.sh design_rtl, CPU=edubos5, from 2.rtl/top.filelist, and
+# its SHIMS), or a new file would go unlinted
+. "$REPO/4.build/hw_build.openXC7/sources.sh"
+want=$(cd "$REPO" && { design_rtl 2.rtl edubos5 && echo 4.build/hw_build.openXC7/unimacro_shim.v; } | grep . | sort -u)
+[ -n "$want" ] || { echo "run-lintcrux.sh: the file lists do not render (see above)" >&2; exit 3; }
 have=$("$PYTHON" -c 'import json, sys
 for f in json.load(open(sys.argv[1]))["sourceFiles"]:
     if not f.startswith("4.build/lintcrux_build/generated/"):

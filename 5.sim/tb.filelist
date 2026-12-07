@@ -1,0 +1,24 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// make RC=hm (tb.sv): the design without its GTP PHY, the bench's models and
+// tb.sv. The Makefile renders it after openPCIE_BFM's lists
+// (vip/openPCIE_BFM/2.rtl/bfm.filelist, $VIP_DIR/vip.filelist) and before
+// the endpoint's, which puts a PIPE PHY model in phy_top's place:
+// ep_pcievhost.filelist, or ep_ocp.filelist (EP=ocp)
+
+// the design, but phy_top
+-F ../2.rtl/0.common.opensource/src/rc.filelist
+
+// VProc as the SOC's CPU, on its native memory bus: instantiated only with
+// SOC_CPU_VPROC (make CPU=vproc, CPU=iss); otherwise xelab prunes it
+models/soc_cpu.VPROC.native.sv
+
+// the TLP and CPU views for WaveCrux
+models/tlp_dw_if.sv
+models/tlp_dw_monitor.sv
+models/tlp_wavecrux_view.sv
+../2.rtl/0.common.opensource/src/CPU.eduBOS5/wavecrux/soc_cpu_view.sv
+
+tb.sv

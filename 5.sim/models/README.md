@@ -45,7 +45,7 @@ How they work, their C and C++ APIs: [openPCIE_BFM, VProc and mem_model](https:/
 
 ### Their use in _openPCIE_
 
-`make` builds both from openPCIE_BFM into `5.sim/obj/vip`: `lib/libcosimlnx.a` (VProc), `include/` (the C headers), `hdl/` (the HDL). The `.prj` files compile openPCIE_BFM's `2.rtl/mem_model.sv` and `hdl/f_VProc.sv`; they `` `include`` the rest (`f_mem_model.sv`, the Verilog headers) through the include path. Natively compiled test code includes:
+`make` builds both from openPCIE_BFM into `5.sim/obj/vip`: `lib/libcosimlnx.a` (VProc), `include/` (the C headers), `hdl/` (the HDL). The benches compile openPCIE_BFM's models (`2.rtl/bfm.filelist`) and the VIP's HDL (`vip.filelist` in that build: `hdl/f_VProc.sv`, pcieVHost). Natively compiled test code includes:
 
 * `VProcClass.h` for the _VProc_ C++ API, or `VUser.h` for the C API;
 * `mem.h` for the memory model C API.

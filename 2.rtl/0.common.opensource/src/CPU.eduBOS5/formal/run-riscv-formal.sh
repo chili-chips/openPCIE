@@ -43,15 +43,18 @@ CHECKS=${3:-}
 W=$(mktemp -d /tmp/rvf_edubos5_$EN.XXXX)
 ln -s "$RVF/checks" "$RVF/insns" "$W/"
 mkdir -p "$W/cores/edubos5"
-cp "$C"/edubos5_pkg.sv "$C"/edubos5_rf.sv "$C"/edubos5_alu.sv "$C"/edubos5.sv \
-   "$HERE/rvfi_wrapper.sv" "$W/cores/edubos5/"
+# the core (edubos5.filelist, rendered by 4.build/hw_build.openXC7/filelist.sh)
+# and the wrapper; checks.cfg reads the core's files in that order (@core_files@)
+CORE=$(bash "$C"/../../../../4.build/hw_build.openXC7/filelist.sh "$C"/edubos5.filelist)
+cp $CORE "$HERE/rvfi_wrapper.sv" "$W/cores/edubos5/"
+CORE_FILES=$(for f in $CORE; do printf '@basedir@/cores/@core@/%s ' "$(basename "$f")"; done)
 SW=0; [ "${STORE_WAIT:-0}" = 1 ] && SW=1
 CN=0; [ "${COUNTERS:-0}" = 1 ] && CN=1
 MU=0; MUD=""; [ "${MUL:-0}" = 1 ] && MU=1 && MUD="-D RISCV_FORMAL_ALTOPS"
 M3=0; [ "${MUL33:-0}" = 1 ] && M3=1
 RS=0; [ "${RF_SYNC:-0}" = 1 ] && RS=1
-sed "s/@slang_defs@/-G EN_WAIT4REGS=$EN -G STORE_WAITS_RDY=$SW -G EN_COUNTERS=$CN -G USE_HW_MUL=$MU -G MUL_33X33=$M3 -G RF_SYNC_READ=$RS $MUD/" \
-  "$HERE/checks.cfg" > "$W/cores/edubos5/checks.cfg"
+sed -e "s/@slang_defs@/-G EN_WAIT4REGS=$EN -G STORE_WAITS_RDY=$SW -G EN_COUNTERS=$CN -G USE_HW_MUL=$MU -G MUL_33X33=$M3 -G RF_SYNC_READ=$RS $MUD/" \
+  -e "s#@core_files@#${CORE_FILES% }#" "$HERE/checks.cfg" > "$W/cores/edubos5/checks.cfg"
 if [ "$MU" = 1 ]; then
   sed -i -e "s/^isa rv32i$/isa rv32im/" -e "/^\[defines\]$/a \`define RISCV_FORMAL_ALTOPS" "$W/cores/edubos5/checks.cfg"
 fi

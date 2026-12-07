@@ -79,8 +79,10 @@
 #       no real parameters.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-SRC=$HERE/../../2.rtl/0.common.opensource
-CSR=$HERE/../csr_build/generated-files
+RTL=$(cd "$HERE/../../2.rtl" && pwd)
+SRC=$RTL/0.common.opensource
+CSR=$(cd "$HERE/../csr_build/generated-files" && pwd)
+. "$HERE/sources.sh"   # the design's file lists (2.rtl/top.filelist)
 TOP=RC_opensource
 PART=xc7a200tfbg484-3
 
@@ -100,12 +102,10 @@ VIVADO=${VIVADO:-vivado}
 LANES=${LANES:-4}
 GEN=${GEN:-}
 CPU=${CPU:-edubos5}
-PICORV32_SV="src/CPU.eduBOS5/edubos5_pkg.sv src/picorv32.CHILI.sv src/picorv32_pcpi_mul.sv src/picorv32_pcpi_div.sv"  # soc_top imports edubos5_pkg
-EDUBOS5_SV=$(for f in pkg rf alu; do echo src/CPU.eduBOS5/edubos5_$f.sv; done; echo src/CPU.eduBOS5/edubos5.sv)
 case $CPU in
-  picorv32) CPU_SV=$PICORV32_SV; OTHER_CPU_SV=$EDUBOS5_SV; CPU_DEF=SOC_CPU_PICORV32 ;;
-  edubos5)  CPU_SV=$EDUBOS5_SV; OTHER_CPU_SV=$PICORV32_SV; CPU_DEF="" ;;
-  edubos5_3stg) CPU_SV=$EDUBOS5_SV; OTHER_CPU_SV=$PICORV32_SV; CPU_DEF=SOC_EDUBOS5_3STG ;;
+  picorv32) OTHER_CPU=edubos5; CPU_DEF=SOC_CPU_PICORV32 ;;
+  edubos5)  OTHER_CPU=picorv32; CPU_DEF="" ;;
+  edubos5_3stg) OTHER_CPU=picorv32; CPU_DEF=SOC_EDUBOS5_3STG ;;
   *) echo "CPU must be picorv32, edubos5 or edubos5_3stg, got \"$CPU\""; exit 1 ;;
 esac
 VL_DEFS=""; SL_DEFS=""; VIV_DEFS=""
@@ -125,7 +125,7 @@ for ph in $PHASES; do  # every name first, before minutes of Vivado
   case " $PHASE_NAMES " in *" $ph "*) ;; *) echo "unknown phase: $ph ($PHASE_NAMES)"; exit 2 ;; esac
 done
 
-# ---- work copy, in the same order as SV_ORDERED in the Makefile ---------------
+# ---- work copy; the files of sources.sh design_rtl, as the Makefile ------------
 cp -r "$SRC/src" "$SRC/xdc" "$W/"
 cp "$CSR/csr_pkg.sv" "$CSR/csr.sv" "$HERE/unimacro_shim.v" "$W/"
 cp "$HERE/../sw_build/firmware.hex" "$W/"
@@ -134,10 +134,14 @@ cp "$SRC/../2.RC-direct.opensource/xdc/RC-direct.$LANE_XDC.AcornCLE-215P.xdc" "$
 cd "$W"
 
 P=src/pcie
-SV_IF=$(for i in axis_if trn_if cfg_if mem_if mim_if gtp_if pipe_if; do echo $P/$i.sv; done)
-SV_REST=$(ls $P/*.sv | grep -v -e '_if\.sv$' -e '_pkg\.sv$')
-SV=$(echo $P/link_pkg.sv $P/pcie_pkg.sv csr_pkg.sv $SV_IF $SV_REST csr.sv src/soc_csr.sv \
-          $CPU_SV src/soc_top.sv src/$TOP.sv)
+# the rendered lists as paths in the work copy (src/..., the CSRs at its
+# top), on one line: Yosys scripts take them
+rel() { sed -e "s#^$SRC/##" -e "s#^$CSR/##" | tr '\n' ' ' | sed 's/ $//'; }
+SV=$(design_rtl "$RTL" $CPU | rel)
+OTHER_CPU_SV=$(cpu_rtl "$RTL" $OTHER_CPU | rel)
+EDUBOS5_SV=$(cpu_rtl "$RTL" edubos5 | rel)
+[ -n "$SV" ] && [ -n "$OTHER_CPU_SV" ] && [ -n "$EDUBOS5_SV" ] ||
+  { echo "run-lint.sh: the design's file lists do not render (see above)"; exit 2; }
 SHIMS="unimacro_shim.v"
 PRIMS="PCIE_2_1 GTPE2_CHANNEL GTPE2_COMMON MMCME2_ADV IBUFDS_GTE2 BUFG BUFGCTRL FDCE RAMB36E1 DSP48E1"
 

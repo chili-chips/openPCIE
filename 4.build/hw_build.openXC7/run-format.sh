@@ -64,8 +64,10 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 # ---- this repository: paths are shown relative to ROOT -----------------------
 ROOT=$(cd "$HERE/../../2.rtl" && pwd)
-SRC=$ROOT/0.common.opensource/src
-FILES=("$SRC"/*.sv "$SRC"/pcie/*.sv "$SRC"/CPU.eduBOS5/*.sv)
+. "$HERE/sources.sh"
+FILES=($(own_rtl "$ROOT"))
+[ ${#FILES[@]} -gt 0 ] || { echo "run-format: the design list does not render" >&2; exit 2; }
+# CR and TABs: every HDL file under 2.rtl
 HDL=($(find "$ROOT" \( -name '*.sv' -o -name '*.v' -o -name '*.svh' -o -name '*.vh' \) -not -path '*/obj/*'))
 # ------------------------------------------------------------------------------
 VERIBLE_FORMAT=${VERIBLE_FORMAT:-verible-verilog-format}

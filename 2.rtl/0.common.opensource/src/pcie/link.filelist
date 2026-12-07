@@ -1,0 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The link's width and rate (PCIE_LANES, PCIE_GEN), first: all of the design
+// imports it, and the benches without RTL take it alone (5.sim/tb_rc.filelist,
+// tb_rc_serial.filelist)
+link_pkg.sv

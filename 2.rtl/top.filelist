@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The design RTL of RC_opensource, in compile order, for every flow:
+// synthesis, lint, LEQ, format and LintCrux (4.build/hw_build.openXC7/
+// sources.sh) and the co-simulation (5.sim). Paths relative to this file;
+// 4.build/hw_build.openXC7/filelist.sh renders it. Each area has its own
+// list, so a bench takes only the areas it needs.
+//
+// Both CPU cores are in: soc_top builds one, by `ifdef, and synthesis and
+// lint leave the other out (sources.sh design_rtl). Not here: fpgacapZero,
+// FCAPZ=1 builds only (0.common.opensource/src/fcapz.filelist), and the
+// openXC7 flow's UNIMACRO shims (4.build/hw_build.openXC7/unimacro_shim.v).
+
+// all but the GTP PHY
+-F 0.common.opensource/src/rc.filelist
+
+// the GTP PHY: phy_top and what is under it
+-F 0.common.opensource/src/pcie/phy.filelist

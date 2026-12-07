@@ -99,7 +99,7 @@ One RTL file is swapped, and one file copied in:
 | `phy_top.sv` becomes `models/phy_top.EP-PIPE-BFM.sv` | the 7-series GTP transceiver turns PIPE symbols into a 5 GT/s serial stream. _pcievhost_ models the link at PIPE symbol level, so the transceiver has to go |
 | `firmware.hex` copied into `5.sim/` | `soc_top.sv` reads it with `$readmemh` and a bare file name |
 
-Everything else is what goes into the FPGA: hard macro, transaction layer, CPU, CSR and firmware. The swap needs no `ifdef`: module name and ports match, so the file list (`tb.prj`) just picks the other file. The CPU swap for `CPU=vproc` / `CPU=iss` is an `` `ifdef SOC_CPU_VPROC `` in `soc_top.sv` ([The three CPU options](#the-three-cpu-options)).
+Everything else is what goes into the FPGA: hard macro, transaction layer, CPU, CSR and firmware. The swap needs no `ifdef`: module name and ports match, so the bench just takes the other file in phy_top's place ([`ep_pcievhost.filelist`](ep_pcievhost.filelist), with the design from [`tb.filelist`](tb.filelist)). The CPU swap for `CPU=vproc` / `CPU=iss` is an `` `ifdef SOC_CPU_VPROC `` in `soc_top.sv` ([The three CPU options](#the-three-cpu-options)).
 
 Three simulation-only defines, set only by `5.sim/Makefile`, never by a synthesis flow:
 
@@ -661,7 +661,7 @@ make run CPU=iss                       # -V EDUBOS5STG2 (CORE=edubos5, the defau
 make run CPU=iss CORE=picorv32         # -V PICORV32
 ```
 
-The swap happens in [`soc_top.sv`](../2.rtl/0.common.opensource/src/soc_top.sv): eduBOS5 by default, `` `ifdef SOC_CPU_PICORV32 `` for PicoRV32, `` `ifdef SOC_CPU_VPROC `` for the two VProc builds. Those use [`models/soc_cpu.VPROC.native.sv`](models/soc_cpu.VPROC.native.sv): VProc as the CPU, on the SOC's *native* memory bus (picorv32's `mem_valid`/`mem_ready` bus, which eduBOS5 drives too). The file list is [`tb.prj`](tb.prj). The inherited `models/soc_cpu.VPROC.sv` is kept for reference only: it speaks the `soc_if` bus of the sibling Chili.CHIPS SOC infrastructure, which this design does not have.
+The swap happens in [`soc_top.sv`](../2.rtl/0.common.opensource/src/soc_top.sv): eduBOS5 by default, `` `ifdef SOC_CPU_PICORV32 `` for PicoRV32, `` `ifdef SOC_CPU_VPROC `` for the two VProc builds. Those use [`models/soc_cpu.VPROC.native.sv`](models/soc_cpu.VPROC.native.sv): VProc as the CPU, on the SOC's *native* memory bus (picorv32's `mem_valid`/`mem_ready` bus, which eduBOS5 drives too). The file list is [`tb.filelist`](tb.filelist). The inherited `models/soc_cpu.VPROC.sv` is kept for reference only: it speaks the `soc_if` bus of the sibling Chili.CHIPS SOC infrastructure, which this design does not have.
 
 All three run one firmware source. With `CPU=vproc`, register accesses become _VProc_ bus cycles ([HAL](#hal)); with `CPU=iss`, [`vusermain.cfg`](vusermain.cfg) configures the ISS ([The openPCIE configuration](#the-openpcie-configuration)).
 
@@ -1187,7 +1187,7 @@ make run RC=model SIM=icarus                       # in Icarus Verilog; also mak
 | `verilator` | 8 s | 7 s | 12 s |
 | `icarus` | 18 s | 20 s | 841 s |
 
-All four simulators read the same source list: the bench's `.prj` (`tb_rc.prj`, `tb_rc_serial.prj`), which `make` turns into `obj/<bench>.f`, every path absolute. XSIM gets it back as `obj/<bench>.prj`, JanusHDL and Verilator with `-f`, Icarus with `-c`.
+All four simulators read the same source list: `make` renders openPCIE_BFM's `2.rtl/bfm.filelist`, the VIP's `vip.filelist` and the bench's list ([`tb_rc.filelist`](tb_rc.filelist), [`tb_rc_serial.filelist`](tb_rc_serial.filelist); they take the design's lists from `2.rtl`) into `obj/<bench>.f`, every path absolute, with `4.build/hw_build.openXC7/filelist.sh`. XSIM gets it as `obj/<bench>.prj`, JanusHDL and Verilator with `-f`, Icarus with `-c`.
 
 #### Drive and check
 

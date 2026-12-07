@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// RC_opensource and all under it but the GTP PHY (pcie/phy.filelist): the
+// design as the co-simulation takes it (5.sim/tb.filelist), with a PIPE model
+// in phy_top's place. ../../top.filelist adds the PHY.
+
+// the PCIe stack: the link's width and rate, the package and the interfaces
+// shared with the SOC, pcie_top, and pcie_core (the PCIE_2_1 hard macro's wrapper)
+-F pcie/link.filelist
+-F pcie/shared.filelist
+-F pcie/socket.filelist
+-F pcie/core.filelist
+
+// the CPU cores (soc_top builds one), then the SOC
+-F CPU.eduBOS5/edubos5.filelist
+-F picorv32.filelist
+-F soc.filelist
+
+// the top level
+RC_opensource.sv

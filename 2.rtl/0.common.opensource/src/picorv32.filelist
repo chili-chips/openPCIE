@@ -1,0 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// PicoRV32, the other core (SOC_CPU_PICORV32), with its multiply and divide
+picorv32.CHILI.sv
+picorv32_pcpi_mul.sv
+picorv32_pcpi_div.sv

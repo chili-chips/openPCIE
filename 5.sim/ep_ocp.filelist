@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// make EP=ocp: openCologne-PCIE's endpoint RTL in phy_top's place, at the
+// PIPE; its own sources go to the library ocp (the Makefile's OCP_BUILD)
+models/phy_top.EP-oCP.sv

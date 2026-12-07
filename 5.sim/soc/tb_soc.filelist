@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// run-soc.sh (tb_soc.sv): the SOC alone with eduBOS5, against a stand-in for
+// the PCIe stack. vmain.cpp goes on Verilator's command line
+-F ../../2.rtl/0.common.opensource/src/pcie/link.filelist
+-F ../../2.rtl/0.common.opensource/src/pcie/shared.filelist
+-F ../../2.rtl/0.common.opensource/src/CPU.eduBOS5/edubos5.filelist
+-F ../../2.rtl/0.common.opensource/src/soc.filelist
+tb_soc.sv

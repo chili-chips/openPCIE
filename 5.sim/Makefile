@@ -585,17 +585,21 @@ FW_DIR           = $(VOBJDIR)/fw
 # It is a simulation-only parameter of PCIE_2_1 -- see pcie_core.sv.
 # PCIE_LANES and PCIE_GEN go to xvlog through an options file (xvlog.defines); at 4
 # lanes also PIPE_X4, which dumps the four-lane PIPE page (tb.sv).
-TB_PRJ             = $(if $(filter model,$(RC)),$(if $(filter serial,$(IFACE)),tb_rc_serial.prj,$(if $(filter hm,$(PHY)),tb_socket.prj,tb_rc.prj)),tb.prj)
-ANALYSEFLAGS       = -i $(VIP_DIR)/hdl/headers -i $(VIP_DIR)/hdl --define VPROC_SV --define VPROC_BYTE_ENABLE --define SIM_FAST_TRAIN $(if $(filter 1,$(SIM_GEN)),--define SIM_GEN1_ONLY) $(if $(filter 1,$(SIM_POLARITY)),--define SIM_POLARITY) $(if $(filter 1,$(SIM_LANE_REVERSE)),--define SIM_LANE_REVERSE) --define SIM_PIPE_CODING $(if $(filter core,$(PHY)),--define SIM_PIPE_PHY)$(if $(filter hm,$(PHY)), --define NO_LTSSM_TRACE) -f xvlog.defines $(CPUDEFINE) $(USRSIMOPTS) --prj $(VOBJDIR)/$(TB_PRJ)
-# The bench's one source list is its .prj (TB_PRJ). The .prj files name the
-# models as $BFM/... (openPCIE_BFM) and $VIP/... (the VIP build); SRC_F,
-# obj/<bench>.f, is the list with them filled in and every path absolute, one
-# file a line. Every simulator reads SRC_F: xsim as obj/<bench>.prj ("sv work"
-# before each line; xsim reads a .prj's paths from the .prj's own directory),
-# JanusHDL and Verilator with -f, Icarus with -c
-SRC_F              = $(VOBJDIR)/$(basename $(TB_PRJ)).f
-PRJ_SED          = -e 's\#$$BFM\#$(BFM)\#g' -e 's\#$$VIP\#$(VIP_DIR)\#g' -e 's\#^sv work \([^/]\)\#sv work $(CURDIR)/\1\#' \
-                     $(if $(filter ocp,$(EP)),-e 's|phy_top\.EP-PIPE-BFM\.sv|phy_top.EP-oCP.sv|')
+TB_BENCH           = $(if $(filter model,$(RC)),$(if $(filter serial,$(IFACE)),tb_rc_serial,$(if $(filter hm,$(PHY)),tb_socket,tb_rc)),tb)
+ANALYSEFLAGS       = -i $(VIP_DIR)/hdl/headers -i $(VIP_DIR)/hdl --define VPROC_SV --define VPROC_BYTE_ENABLE --define SIM_FAST_TRAIN $(if $(filter 1,$(SIM_GEN)),--define SIM_GEN1_ONLY) $(if $(filter 1,$(SIM_POLARITY)),--define SIM_POLARITY) $(if $(filter 1,$(SIM_LANE_REVERSE)),--define SIM_LANE_REVERSE) --define SIM_PIPE_CODING $(if $(filter core,$(PHY)),--define SIM_PIPE_PHY)$(if $(filter hm,$(PHY)), --define NO_LTSSM_TRACE) -f xvlog.defines $(CPUDEFINE) $(USRSIMOPTS) --prj $(VOBJDIR)/$(TB_BENCH).prj
+# The sources: SRC_F, obj/<bench>.f, one absolute path a line, rendered by
+# ../4.build/hw_build.openXC7/filelist.sh from openPCIE_BFM's models
+# (vip/openPCIE_BFM/2.rtl/bfm.filelist, its package first), the VIP's HDL
+# ($(VIP_DIR)/vip.filelist, written by build-vip.sh), then the bench's list
+# (TB_BENCH.filelist: tb, tb_rc, tb_rc_serial or tb_socket), which takes the
+# design's lists from ../2.rtl. RC=hm adds the endpoint in phy_top's place,
+# ep_pcievhost.filelist or ep_ocp.filelist (EP). Every simulator reads SRC_F:
+# xsim as obj/<bench>.prj ("sv work" before each line), JanusHDL and
+# Verilator with -f, Icarus with -c
+FILELIST           = bash $(BLD_DIR)/hw_build.openXC7/filelist.sh
+BENCH_LISTS        = $(BFM)/2.rtl/bfm.filelist $(VIP_DIR)/vip.filelist $(CURDIR)/$(TB_BENCH).filelist \
+                     $(if $(filter tb,$(TB_BENCH)),$(CURDIR)/ep_$(EP).filelist)
+SRC_F              = $(VOBJDIR)/$(TB_BENCH).f
 # EP=ocp: -L work before -L ocp, so each instance takes the module of its own library
 ELABFLAGS          = -sv_lib $(VPROC_PLI) --timescale $(TIMESCALE) --debug typical $(XILLIBS) $(if $(filter ocp,$(EP)),-L work -L ocp) $(TB_NAME) glbl
 # The snapshot xelab produces when two tops are elaborated is named
@@ -607,7 +611,7 @@ XELAB           ?= xelab
 SIMEXE          ?= xsim
 
 # JanusHDL, Verilator and Icarus: the defines of ANALYSEFLAGS and xvlog.defines
-SIM_DEFS        = $(filter-out --define -i $(VIP_DIR)/hdl/headers $(VIP_DIR)/hdl -f xvlog.defines --prj $(VOBJDIR)/$(TB_PRJ),$(ANALYSEFLAGS)) \
+SIM_DEFS        = $(filter-out --define -i $(VIP_DIR)/hdl/headers $(VIP_DIR)/hdl -f xvlog.defines --prj $(VOBJDIR)/$(TB_BENCH).prj,$(ANALYSEFLAGS)) \
                    PCIE_LANES=$(SIM_LANES) PCIE_GEN=$(SIM_GEN) $(if $(filter 4,$(SIM_LANES)),PIPE_X4)
 
 # JanusHDL. --xprop merge: an if or a case on X runs every branch and merges
@@ -739,9 +743,9 @@ $(VPROC_SO): $(USERLIB) $(RV32LIB)
 # xvlog, xelab and the simulator run in RUN_DIR. pcieVHost reads
 # hex/ContDisps.hex from there: elsewhere than here, hex is a link to ours.
 HEX_LINK = $(if $(filter-out $(realpath $(CURDIR)),$(or $(realpath $(RUN_DIR)),$(RUN_DIR))),ln -sfn $(CURDIR)/hex $(RUN_DIR)/hex)
-# The source list, from the bench's .prj, for every simulator
+# The sources of this build (BENCH_LISTS, rendered), for every simulator
 $(SRC_F): FORCE | $(VOBJDIR)
-	@sed -n $(PRJ_SED) -e 's#^sv work ##p' $(TB_PRJ) > $@
+	@$(FILELIST) $(BENCH_LISTS) > $@.new && mv -f $@.new $@
 
 # RC=model runs no firmware
 ifeq ($(SIM),janushdl)
@@ -762,7 +766,7 @@ sysverilog: $(VPROC_SO) $(SRC_F)
 	@$(IVERILOG) -o $(ICA_VVP) $(ICAFLAGS)
 else
 sysverilog: $(VPROC_SO) $(SRC_F) $(if $(filter hm,$(RC)),$(RUN_DIR)/firmware.hex)
-	@sed 's#^#sv work #' $(SRC_F) > $(VOBJDIR)/$(TB_PRJ)
+	@sed 's#^#sv work #' $(SRC_F) > $(VOBJDIR)/$(TB_BENCH).prj
 	@echo "--define PCIE_LANES=$(SIM_LANES) --define PCIE_GEN=$(SIM_GEN)$(if $(filter 4,$(SIM_LANES)), --define PIPE_X4)" > $(RUN_DIR)/xvlog.defines
 	@$(HEX_LINK)
 	@$(if $(filter ocp,$(EP)),$(OCP_BUILD))

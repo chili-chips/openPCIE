@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// pcie_top, the hard macro's socket, with its clocks and its PIPE, after
+// shared.filelist. Without the two blocks it holds: pcie_core (core.filelist)
+// and phy_top (phy.filelist); 5.sim/tb_socket.filelist puts models in their
+// place
+pipe_if.sv
+clk_rst_gen.sv
+pcie_top.sv

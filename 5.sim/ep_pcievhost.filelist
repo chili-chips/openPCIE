@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// The pcieVHost endpoint in phy_top's place: a PIPE PHY model that carries
+// it (make RC=hm, the default EP; tb_socket.filelist)
+models/phy_top.EP-PIPE-BFM.sv

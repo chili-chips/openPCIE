@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// pcie_core: the PCIE_2_1 hard macro's wrapper, its TRN bridge to the AXI
+// streams and its buffer RAMs, after socket.filelist
+trn_if.sv
+mim_if.sv
+buffer_bank.sv
+trn_rx.sv
+trn_tx.sv
+trn_tx_throttle.sv
+trn_bridge.sv
+pcie_core.sv

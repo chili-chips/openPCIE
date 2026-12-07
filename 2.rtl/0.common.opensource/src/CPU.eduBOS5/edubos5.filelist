@@ -1,0 +1,10 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// eduBOS5, the RV32 core, for the design (../rc.filelist) and its own benches
+// (sim/, formal/). soc_top imports edubos5_pkg whichever core it builds
+edubos5_pkg.sv
+edubos5_rf.sv
+edubos5_alu.sv
+edubos5.sv
