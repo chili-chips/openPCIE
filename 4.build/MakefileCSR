@@ -80,8 +80,10 @@ $(PKRDLTOP): MakefileCSR
 # --rt-read-response: the read data and ack leave csr.sv from a flop, a clock
 # after the request. Without it, the CPU address through the decode of the
 # payload windows into soc_csr's read register misses 250 MHz (x4 Gen2)
+# Its structs then made packed (csr_build/pack-structs.pl)
 rtl: $(RDLSRC)
 	@$(PEAKRDL) regblock $^ -o $(GENDIR)/ --cpuif passthrough --default-reset arst_n --rt-read-response --top $(RDLCSRTOP)
+	@perl $(RDLDIR)/pack-structs.pl $(GENDIR)/$(RDLCSRTOP).sv $(GENDIR)/$(RDLCSRTOP)_pkg.sv
 	$(call spdx_c,$(GENDIR)/$(RDLCSRTOP).sv)
 	$(call spdx_c,$(GENDIR)/$(RDLCSRTOP)_pkg.sv)
 

@@ -25,8 +25,8 @@ BFM              = $(CURDIR)/vip/openPCIE_BFM
 A7RC_DIR         = $(BFM)/3.sw/a7rc
 LTSSM_DIR        = $(BFM)/3.sw/ltssm
 OPTFLAG         ?= -O2 -g
-VPROC_PLI        = VProc.so
-USRSIMOPTS       =
+VPROC_PLI        = $(if $(filter icarus,$(SIM)),VProc.vpi,VProc.so)
+USRSIMOPTS      =
 # PLUSARGS: run-time options for the test bench, e.g. BUS_TRACE_N=10 (no rebuild)
 PLUSARGS         =
 # BUILD (DEFAULT or ISS) follows CPU; not a command-line option
@@ -224,24 +224,29 @@ endif
 # --------------------------------------------
 # Simulator
 # --------------------------------------------
-# SIM: xsim (default), or janushdl: JanusHDL (jhdl 0.26 or later; free, closed
-# source), for make, make run and make regress with RC=model, PHY=none or core.
-# It compiles the sources at each run and loads VProc.so as a DPI-C library.
-# RC=hm and PHY=hm need the hard macro's secureip model, which JanusHDL cannot
+# SIM: xsim (default); for make, make run and make regress with RC=model,
+# PHY=none or core, also:
+#   janushdl   JanusHDL (jhdl 0.26 or later; free, closed source); compiles the
+#              sources at each run, loads VProc.so as a DPI-C library
+#   verilator  Verilator 5 (--timing): one executable, the models linked in
+#              (DPI-C), obj/vlt/Vtb
+#   icarus     Icarus Verilog 14: obj/tb.vvp, the models over VPI (VProc.vpi)
+# RC=hm and PHY=hm need the hard macro's secureip model, which only XSIM can
 # decrypt.
 # No `timescale in the HDL: the simulator command line gives it (xelab and jhdl
-# --timescale), 1ns/10ps as in openPCIE_BFM, openSERDES_BFM and openCologne-PCIE
+# --timescale, verilator --timescale, iverilog +timescale+), 1ns/10ps as in
+# openPCIE_BFM, openSERDES_BFM and openCologne-PCIE
 TIMESCALE         = 1ns/10ps
 SIM               ?= xsim
-ifeq ($(filter xsim janushdl,$(SIM)),)
-  $(error SIM must be xsim or janushdl (got "$(SIM)"))
+ifeq ($(filter xsim janushdl verilator icarus,$(SIM)),)
+  $(error SIM must be xsim, janushdl, verilator or icarus (got "$(SIM)"))
 endif
-ifeq ($(SIM),janushdl)
+ifneq ($(SIM),xsim)
   ifeq ($(filter modelnone modelcore,$(RC)$(PHY)),)
-    $(error SIM=janushdl needs RC=model, PHY=none or core)
+    $(error SIM=$(SIM) needs RC=model, PHY=none or core)
   endif
   ifneq ($(filter sim rungui gui wavecrux mutants,$(MAKECMDGOALS)),)
-    $(error SIM=janushdl has make, make run and make regress only)
+    $(error SIM=$(SIM) has make, make run and make regress only)
   endif
 endif
 
@@ -423,7 +428,17 @@ ARCHFLAG         = -m64
 # (VProc bus cycles with CPU=vproc), and generated-files/ the PeakRDL
 # register layout they use (csr.h, csr_top.h).
 INCLPATHS        = -I$(USRCODEDIR) -I$(PCIECODEDIR) -I$(A7RC_DIR) -I$(VIP_DIR)/include -I$(LTSSM_DIR) -I$(BLD_DIR)/csr_build -I$(BLD_DIR)/csr_build/generated-files $(RV32INCLOPTS)
-DEFS             = -DVPROC_SV -DVPROC -DEXCLUDE_LTSSM $(ISS_DEFS) \
+# The C side of VProc: DPI-C (VPROC_SV), or VPI on Icarus (ICARUS, with
+# Icarus's vpi_user.h)
+IVERILOG        ?= iverilog
+ifeq ($(SIM),icarus)
+  ICA_INC        = $(dir $(shell command -v $(IVERILOG)))../include/iverilog
+  ICA_LIB        = $(dir $(shell command -v $(IVERILOG)))../lib
+  API_DEFS       = -DICARUS -I$(ICA_INC)
+else
+  API_DEFS       = -DVPROC_SV
+endif
+DEFS             = $(API_DEFS) -DVPROC -DEXCLUDE_LTSSM $(ISS_DEFS) \
                    $(if $(filter switched,$(VARIANT)),-DSIM_SWITCHED) \
                    -DEP_GEN=$(SIM_GEN) -DRC_GEN=$(SIM_RC_GEN) $(if $(filter 1,$(SIM_SPEED_TEST)),-DSPEED_TEST) \
                    $(if $(filter-out none,$(SIM_FAULT)),-DSIM_FAULT_$(shell echo $(SIM_FAULT) | tr a-z A-Z)) \
@@ -444,11 +459,19 @@ VOBJS            = $(addprefix $(VOBJDIR)/,                   \
                    $(FW_HOST_OBJS)
 
 USERLIB          = $(RUN_DIR)/libuser.a
-# VProc.so in RUN_DIR, where xelab and xsim look for VPROC_PLI
+# VProc.so in RUN_DIR, where xelab and xsim look for VPROC_PLI (VProc.vpi
+# for vvp)
 VPROC_SO         = $(RUN_DIR)/$(VPROC_PLI)
 
-COSIMLDOPT       = -lcosimlnx
-PCIELDOPT        = -lpcielnx
+# The VIP's libraries: VPI ones for Icarus, linked whole (they carry its
+# start-up table), with Icarus's libvpi
+ifeq ($(SIM),icarus)
+  COSIMLDOPT     = -Wl,-whole-archive -lpcieica -lcosimica -Wl,-no-whole-archive -L$(ICA_LIB) -lvpi -ldl
+  PCIELDOPT      =
+else
+  COSIMLDOPT     = -lcosimlnx
+  PCIELDOPT      = -lpcielnx
+endif
 
 # xsim loads Vivado's own, older libstdc++ first; link ours in statically so
 # VProc.so does not depend on which one is loaded
@@ -487,14 +510,16 @@ HOST_AR         ?= ar
 # SIM=1 opens with wait_cycles(100000), tens of milliseconds of simulated time
 # (about 37 ms on eduBOS5, more on picorv32), so it needs more:
 #   make run RUN_US=40000
-RUN_US          ?= 2000
+# 4000: the RC model's tester (RC=model) ends at about 1.9 ms since its
+# CPU access rates and Messages() stage (openPCIE_BFM e74bf2c)
+RUN_US          ?= 4000
 
 # PIO throughput ceilings, in CPU cycles: 1-DW writes, the batch, the burst
 # write, 1-DW reads, the burst read (the run of 2026-11-27 plus 10%). tb.sv
 # fails a run above one. They hold only for the reference run (xsim, x1 Gen2,
 # CPU=rtl, CORE=edubos5, RC=hm, direct, no FW_OPT, SIM_SPEED_TEST or fault):
 # elsewhere 0, and tb.sv checks nothing
-PERF_REF         = $(and $(filter xsim,$(SIM)),$(filter rtl,$(CPU)),$(filter edubos5,$(CORE)),$(filter 1,$(SIM_LANES)),$(filter 2,$(SIM_GEN)),$(filter hm,$(RC)),$(filter direct,$(VARIANT)),$(filter 1,$(MUL)),$(filter 0,$(HM_PROBE)),$(filter none,$(SIM_FAULT)),$(filter 0,$(SIM_SPEED_TEST)),$(if $(FW_OPT),,1))
+PERF_REF         = $(and $(filter xsim,$(SIM)),$(filter rtl,$(CPU)),$(filter edubos5,$(CORE)),$(filter 1,$(SIM_LANES)),$(filter 2,$(SIM_GEN)),$(filter hm,$(RC)),$(filter pcievhost,$(EP)),$(filter direct,$(VARIANT)),$(filter 1,$(MUL)),$(filter 0,$(HM_PROBE)),$(filter none,$(SIM_FAULT)),$(filter 0,$(SIM_SPEED_TEST)),$(if $(FW_OPT),,1))
 PERF_MAX        ?= $(if $(PERF_REF),2290 2277 651 10956 1443,0 0 0 0 0)
 
 XILINX_VIVADO   ?= /tools/Xilinx/2026.2/Vivado
@@ -524,6 +549,32 @@ ifeq ($(HM_PROBE),1)
     $(error HM_PROBE=1 measures the RC (RC=hm or RC=model): VARIANT=direct, x1, no SIM_FAULT, no SIM_SPEED_TEST)
   endif
 endif
+
+# EP (RC=hm): pcievhost (default), the pcieVHost endpoint (models/phy_top.EP-PIPE-BFM.sv);
+# ocp, openCologne-PCIE's endpoint RTL from OCP_DIR (models/phy_top.EP-oCP.sv,
+# models/ocp_ep.sv), its sources (OCP_DIR/5.sim/rtl.f) and the GateMate cell
+# models (OCP_CELLS) compiled into the library ocp; its firmware OCP_FW.
+# x1, direct, xsim. It is Gen1: the hard macro must not change the rate
+EP               ?= pcievhost
+# OCP_DIR: by default a checkout beside this one
+OCP_DIR          ?= $(abspath $(CURDIR)/../../opencologne-pcie)
+OCP_FW           ?= $(OCP_DIR)/4.build/sw_build/firmware.hex
+OCP_CELLS        ?= $(shell yosys-config --datdir 2>/dev/null)/gatemate/cells_sim.v
+ifeq ($(filter pcievhost ocp,$(EP)),)
+  $(error EP must be pcievhost or ocp (got "$(EP)"))
+endif
+ifeq ($(EP),ocp)
+  ifeq ($(wildcard $(OCP_DIR)/5.sim/rtl.f),)
+    $(error EP=ocp needs an openCologne-PCIE checkout in OCP_DIR (got "$(OCP_DIR)"))
+  endif
+  ifneq ($(RC)$(SIM)$(SIM_LANES)$(VARIANT)$(HM_PROBE)$(SIM_FAULT)$(SIM_SPEED_TEST),hmxsim1direct0none0)
+    $(error EP=ocp needs RC=hm, SIM=xsim, SIM_LANES=1, VARIANT=direct, no HM_PROBE, SIM_FAULT or SIM_SPEED_TEST)
+  endif
+endif
+OCP_F            = $(VOBJDIR)/ocp.f
+OCP_BUILD        = { echo $(OCP_CELLS); sed -e 's|//.*||' -e '/^[[:space:]]*$$/d' -e 's|^|$(OCP_DIR)/5.sim/|' $(OCP_DIR)/5.sim/rtl.f; \
+                     echo $(OCP_DIR)/5.sim/models/ep_sva.sv; echo $(CURDIR)/models/ocp_ep.sv; } > $(OCP_F) && \
+                   cp -f $(OCP_FW) $(RUN_DIR)/ocp_firmware.hex && cd $(RUN_DIR) && $(XVLOG) --sv --work ocp -f $(OCP_F)
 FW_DIR           = $(VOBJDIR)/fw
 
 # Flags for xsim
@@ -533,11 +584,17 @@ FW_DIR           = $(VOBJDIR)/fw
 # lanes also PIPE_X4, which dumps the four-lane PIPE page (tb.sv).
 TB_PRJ             = $(if $(filter model,$(RC)),$(if $(filter serial,$(IFACE)),tb_rc_serial.prj,$(if $(filter hm,$(PHY)),tb_socket.prj,tb_rc.prj)),tb.prj)
 ANALYSEFLAGS       = -i $(VIP_DIR)/hdl/headers -i $(VIP_DIR)/hdl --define VPROC_SV --define VPROC_BYTE_ENABLE --define SIM_FAST_TRAIN $(if $(filter 1,$(SIM_GEN)),--define SIM_GEN1_ONLY) $(if $(filter 1,$(SIM_POLARITY)),--define SIM_POLARITY) $(if $(filter 1,$(SIM_LANE_REVERSE)),--define SIM_LANE_REVERSE) --define SIM_PIPE_CODING $(if $(filter core,$(PHY)),--define SIM_PIPE_PHY)$(if $(filter hm,$(PHY)), --define NO_LTSSM_TRACE) -f xvlog.defines $(CPUDEFINE) $(USRSIMOPTS) --prj $(VOBJDIR)/$(TB_PRJ)
-# The .prj files name the models as $BFM/... (openPCIE_BFM) and $VIP/... (the
-# VIP build); obj/<name>.prj has them filled in, and every path absolute (xsim
-# reads a .prj's paths from the .prj's own directory)
-PRJ_SED            = -e 's\#$$BFM\#$(BFM)\#g' -e 's\#$$VIP\#$(VIP_DIR)\#g' -e 's\#^sv work \([^/]\)\#sv work $(CURDIR)/\1\#'
-ELABFLAGS          = -sv_lib $(VPROC_PLI) --timescale $(TIMESCALE) --debug typical $(XILLIBS) $(TB_NAME) glbl
+# The bench's one source list is its .prj (TB_PRJ). The .prj files name the
+# models as $BFM/... (openPCIE_BFM) and $VIP/... (the VIP build); SRC_F,
+# obj/<bench>.f, is the list with them filled in and every path absolute, one
+# file a line. Every simulator reads SRC_F: xsim as obj/<bench>.prj ("sv work"
+# before each line; xsim reads a .prj's paths from the .prj's own directory),
+# JanusHDL and Verilator with -f, Icarus with -c
+SRC_F              = $(VOBJDIR)/$(basename $(TB_PRJ)).f
+PRJ_SED          = -e 's\#$$BFM\#$(BFM)\#g' -e 's\#$$VIP\#$(VIP_DIR)\#g' -e 's\#^sv work \([^/]\)\#sv work $(CURDIR)/\1\#' \
+                     $(if $(filter ocp,$(EP)),-e 's|phy_top\.EP-PIPE-BFM\.sv|phy_top.EP-oCP.sv|')
+# EP=ocp: -L work before -L ocp, so each instance takes the module of its own library
+ELABFLAGS          = -sv_lib $(VPROC_PLI) --timescale $(TIMESCALE) --debug typical $(XILLIBS) $(if $(filter ocp,$(EP)),-L work -L ocp) $(TB_NAME) glbl
 # The snapshot xelab produces when two tops are elaborated is named
 # "<top>#glbl". The hash has to be escaped or make treats the rest as a comment.
 SIMFLAGS           = work.$(TB_NAME)\#work.glbl $(addprefix -testplusarg ,$(PLUSARGS))
@@ -546,20 +603,42 @@ XVLOG           ?= xvlog
 XELAB           ?= xelab
 SIMEXE          ?= xsim
 
-# Flags for JanusHDL (SIM=janushdl): the defines of ANALYSEFLAGS and xvlog.defines
-# as +define+, and the source list of TB_PRJ with full paths (obj/jhdl.f), as
-# make regress runs it from obj/regress/<seed>/
-# --xprop merge: an if or a case on X runs every branch and merges the
-# results, and the run lists where that happened (jhdl 0.26 or later)
-JHDL            ?= jhdl
-JHDL_F           = $(VOBJDIR)/jhdl.f
-JHDL_DEFS        = $(filter-out --define -i $(VIP_DIR)/hdl/headers $(VIP_DIR)/hdl -f xvlog.defines --prj $(VOBJDIR)/$(TB_PRJ),$(ANALYSEFLAGS)) \
+# JanusHDL, Verilator and Icarus: the defines of ANALYSEFLAGS and xvlog.defines
+SIM_DEFS        = $(filter-out --define -i $(VIP_DIR)/hdl/headers $(VIP_DIR)/hdl -f xvlog.defines --prj $(VOBJDIR)/$(TB_PRJ),$(ANALYSEFLAGS)) \
                    PCIE_LANES=$(SIM_LANES) PCIE_GEN=$(SIM_GEN) $(if $(filter 4,$(SIM_LANES)),PIPE_X4)
-JHDLFLAGS        = --top $(TB_NAME) --timescale $(TIMESCALE) --xprop merge $(addprefix +define+,$(JHDL_DEFS)) +incdir+$(VIP_DIR)/hdl/headers +incdir+$(VIP_DIR)/hdl -f $(JHDL_F) \
+
+# JanusHDL. --xprop merge: an if or a case on X runs every branch and merges
+# the results, and the run lists where that happened (jhdl 0.26 or later)
+JHDL            ?= jhdl
+JHDLFLAGS        = --top $(TB_NAME) --timescale $(TIMESCALE) --xprop merge $(addprefix +define+,$(SIM_DEFS)) -f $(SRC_F) \
                    --sv-lib $(VPROC_SO) $(addprefix +,$(PLUSARGS))
 
+# Verilator: one executable with the models' libraries linked in (VLT_EXE).
+# CFG_LDFLAGS_VERILATED cleared: a Verilator built with mold links through it,
+# and mold fails on network shares. VLT_J: C++ compile jobs (0: all cores)
+VERILATOR       ?= verilator
+VLT_J           ?= 0
+VLT_DIR          = $(VOBJDIR)/vlt
+VLT_EXE          = $(VLT_DIR)/V$(TB_NAME)
+VLT_LIBS         = $(USERLIB) $(wildcard $(VIP_DIR)/lib/*lnx.a)
+VLTFLAGS         = --binary -j $(VLT_J) -sv --timing --timescale $(TIMESCALE) --top-module $(TB_NAME) -Mdir $(VLT_DIR) \
+                   $(if $(findstring DUMP_VCD,$(USRSIMOPTS)),--trace) -Wno-fatal -Wno-WIDTH -Wno-lint -Wno-style \
+                   $(addprefix +define+,$(SIM_DEFS)) -f $(SRC_F) \
+                   -MAKEFLAGS "--quiet CFG_LDFLAGS_VERILATED=" -CFLAGS "$(CPPSTD) -Wno-attributes" \
+                   -LDFLAGS "-Wl,-whole-archive $(USERLIB) -Wl,-no-whole-archive -L$(VIP_DIR)/lib $(COSIMLDOPT) $(PCIELDOPT) -lpthread -lrt -ldl -rdynamic"
+
+# Icarus: iverilog compiles to ICA_VVP, vvp runs it with VProc.vpi. The
+# timescale comes in a command file of its own (ICA_TS)
+VVP             ?= vvp
+ICA_VVP          = $(VOBJDIR)/$(TB_NAME).vvp
+ICA_TS           = $(VOBJDIR)/timescale.f
+ICAFLAGS         = -g2012 -s $(TB_NAME) $(addprefix -D,$(SIM_DEFS)) -c $(ICA_TS) -c $(SRC_F)
+
 # What make run and make regress start
-SIM_RUN          = $(if $(filter janushdl,$(SIM)),$(JHDL) $(JHDLFLAGS),$(SIMEXE) -R $(SIMFLAGS))
+SIM_RUN          = $(if $(filter janushdl,$(SIM)),$(JHDL) $(JHDLFLAGS), \
+                   $(if $(filter verilator,$(SIM)),$(VLT_EXE) $(addprefix +,$(PLUSARGS)), \
+                   $(if $(filter icarus,$(SIM)),$(VVP) -n -M $(RUN_DIR) -m $(basename $(VPROC_PLI)) $(ICA_VVP) $(addprefix +,$(PLUSARGS)), \
+                   $(SIMEXE) -R $(SIMFLAGS))))
 
 #
 # Formatting
@@ -618,13 +697,13 @@ $(VOBJDIR)/fw_main.o: $(FW_SRC_DIR)/RC-$(VARIANT)/main.c $(FW_HOST_DEPS) | $(VOB
 	@$(C++) -c -fPIC -MMD -MP $(OPTFLAG) $(CPPSTD) $(FW_HOST_FLAGS) $(DEFS) $(INCLPATHS) $< -o $@
 
 # The user code differs per CPU option (VUserMain0, the ISS and its defines),
-# per VARIANT (the switch model, the firmware), per SIM_GEN/SIM_SPEED_TEST/SIM_FAULT
+# per VARIANT (the switch model, the firmware), per C side of VProc (API_DEFS), per SIM_GEN/SIM_SPEED_TEST/SIM_FAULT
 # (the endpoint), per RC, IFACE and A7RC (the RC model), per SIM_LANE_REV (both) and per COUNTERS, MUL (ISS_DEFS) and PIO_BURST: a change of any throws the objects and the library away, so
 # that the next build cannot mix them. obj/.cpu holds them for the last build.
 CPU_STAMP = $(VOBJDIR)/.cpu
 $(CPU_STAMP): FORCE | $(VOBJDIR)
-	@if [ "$$(cat $@ 2>/dev/null)" != "$(CPU) $(VARIANT) $(SIM_GEN) $(SIM_RC_GEN) $(SIM_POLARITY) $(SIM_SPEED_TEST) $(SIM_FAULT) $(RC) $(IFACE) $(A7RC) $(COUNTERS) $(MUL) $(HM_PROBE) $(PIO_BURST) $(SIM_LANE_REV)" ]; then \
-	    rm -f $(VOBJDIR)/*.o $(USERLIB) $(VPROC_SO); echo "$(CPU) $(VARIANT) $(SIM_GEN) $(SIM_RC_GEN) $(SIM_POLARITY) $(SIM_SPEED_TEST) $(SIM_FAULT) $(RC) $(IFACE) $(A7RC) $(COUNTERS) $(MUL) $(HM_PROBE) $(PIO_BURST) $(SIM_LANE_REV)" > $@; fi
+	@if [ "$$(cat $@ 2>/dev/null)" != "$(CPU) $(VARIANT) $(SIM_GEN) $(SIM_RC_GEN) $(SIM_POLARITY) $(SIM_SPEED_TEST) $(SIM_FAULT) $(RC) $(IFACE) $(A7RC) $(COUNTERS) $(MUL) $(HM_PROBE) $(PIO_BURST) $(SIM_LANE_REV) $(API_DEFS)" ]; then \
+	    rm -f $(VOBJDIR)/*.o $(USERLIB) $(VPROC_SO); echo "$(CPU) $(VARIANT) $(SIM_GEN) $(SIM_RC_GEN) $(SIM_POLARITY) $(SIM_SPEED_TEST) $(SIM_FAULT) $(RC) $(IFACE) $(A7RC) $(COUNTERS) $(MUL) $(HM_PROBE) $(PIO_BURST) $(SIM_LANE_REV) $(API_DEFS)" > $@; fi
 
 # Rule to build library of user code
 $(USERLIB): $(CPU_STAMP) $(VOBJS)
@@ -657,17 +736,33 @@ $(VPROC_SO): $(USERLIB) $(RV32LIB)
 # xvlog, xelab and the simulator run in RUN_DIR. pcieVHost reads
 # hex/ContDisps.hex from there: elsewhere than here, hex is a link to ours.
 HEX_LINK = $(if $(filter-out $(realpath $(CURDIR)),$(or $(realpath $(RUN_DIR)),$(RUN_DIR))),ln -sfn $(CURDIR)/hex $(RUN_DIR)/hex)
+# The source list, from the bench's .prj, for every simulator
+$(SRC_F): FORCE | $(VOBJDIR)
+	@sed -n $(PRJ_SED) -e 's#^sv work ##p' $(TB_PRJ) > $@
+
 # RC=model runs no firmware
 ifeq ($(SIM),janushdl)
 # No compile step
-sysverilog: $(VPROC_SO) | $(VOBJDIR)
-	@sed -n $(PRJ_SED) -e 's#^sv work ##p' $(TB_PRJ) > $(JHDL_F)
+sysverilog: $(VPROC_SO) $(SRC_F)
 	@$(HEX_LINK)
+else ifeq ($(SIM),verilator)
+# The models' libraries are no make dependency of Verilator's build: a newer
+# one removes the executable, so that it links again
+sysverilog: $(USERLIB) $(SRC_F)
+	@for f in $(VLT_LIBS); do [ $$f -nt $(VLT_EXE) ] && rm -f $(VLT_EXE); done; true
+	@$(HEX_LINK)
+	@$(VERILATOR) $(VLTFLAGS)
+else ifeq ($(SIM),icarus)
+sysverilog: $(VPROC_SO) $(SRC_F)
+	@echo '+timescale+$(TIMESCALE)' > $(ICA_TS)
+	@$(HEX_LINK)
+	@$(IVERILOG) -o $(ICA_VVP) $(ICAFLAGS)
 else
-sysverilog: $(VPROC_SO) $(if $(filter hm,$(RC)),$(RUN_DIR)/firmware.hex)
-	@sed $(PRJ_SED) $(TB_PRJ) > $(VOBJDIR)/$(TB_PRJ)
+sysverilog: $(VPROC_SO) $(SRC_F) $(if $(filter hm,$(RC)),$(RUN_DIR)/firmware.hex)
+	@sed 's#^#sv work #' $(SRC_F) > $(VOBJDIR)/$(TB_PRJ)
 	@echo "--define PCIE_LANES=$(SIM_LANES) --define PCIE_GEN=$(SIM_GEN)$(if $(filter 4,$(SIM_LANES)), --define PIPE_X4)" > $(RUN_DIR)/xvlog.defines
 	@$(HEX_LINK)
+	@$(if $(filter ocp,$(EP)),$(OCP_BUILD))
 	@cd $(RUN_DIR) && $(XVLOG) $(ANALYSEFLAGS)
 	@cd $(RUN_DIR) && $(XVLOG) $(GLBL)
 	@cd $(RUN_DIR) && $(XELAB) $(ELABFLAGS)
@@ -735,7 +830,7 @@ vip:
 # The checker against broken endpoints: each mutant must fail its rule
 mutants:
 	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out $(VOBJDIR)/mutants \
-	    --need gen2= --need gen1-rc="SIM_RC_GEN=1 SIM_SPEED_TEST=1" -- run RC=model
+	    --need gen2= --need gen1-rc="SIM_RC_GEN=1 SIM_SPEED_TEST=1" --need idle-count= -- run RC=model
 
 # One seed with its waveform, opened in WaveCrux at the first violation
 wavecrux:
@@ -778,8 +873,9 @@ help:
 	@$(info $(SPC) $(SPC) $(SPC)   vproc  the 3.sw firmware, compiled for the host (usercode/VUserMain0.cpp))
 	@$(info $(SPC) $(SPC) $(SPC)   iss    the rv32 ISS, executing firmware.elf)
 	@$(info $(SPC) $(SPC) CORE:         edubos5, edubos5_3stg or picorv32: the RTL core, or the ISS timing model (default edubos5, at x4 Gen2 edubos5_3stg))
-	@$(info $(SPC) $(SPC) SIM:          xsim, or janushdl (JanusHDL, jhdl 0.26 or later) for make, run and regress with RC=model, PHY=none or core (default xsim))
+	@$(info $(SPC) $(SPC) SIM:          xsim; janushdl (JanusHDL, jhdl 0.26 or later), verilator or icarus for make, run and regress with RC=model, PHY=none or core (default xsim))
 	@$(info $(SPC) $(SPC) RC:           hm (the RC_opensource DUT, tb.sv) or model (the Artix-7 RC model, tb_rc.sv; direct) (default hm))
+	@$(info $(SPC) $(SPC) EP:           with RC=hm: pcievhost, or ocp (openCologne-PCIE's endpoint RTL from OCP_DIR; x1, direct) (default pcievhost))
 	@$(info $(SPC) $(SPC) IFACE:        with RC=model: pipe, or serial (the serial line, 8b/10b and scrambling on; tb_rc_serial.sv) (default pipe))
 	@$(info $(SPC) $(SPC) PHY:          with RC=model IFACE=pipe: none; core (the RC model as the MAC of pipe_phy_core, through pipe_mac_adapter); hm (the same in the hard macro's socket, tb_socket.sv) (default none))
 	@$(info $(SPC) $(SPC) A7RC:         1 with RC=model: literal, only what the lab RC sends; 0 (default): the tester, also back-to-back requests)
@@ -806,7 +902,7 @@ help:
 #======================================================
 
 clean:
-	@cd $(RUN_DIR) && rm -rf $(WORKDIR) $(VOBJDIR) $(USERLIB) $(VPROC_SO) xelab.* xvlog.* xsim.* *.wdb .Xil
+	@cd $(RUN_DIR) && rm -rf $(WORKDIR) $(VOBJDIR) $(USERLIB) VProc.so VProc.vpi xelab.* xvlog.* xsim.* *.wdb .Xil
 	@cd $(RUN_DIR) && rm -rf firmware.hex run_us.cfg perf_max.cfg iss.cfg *.jou *.log webtalk*
 
 # -----------------------------------------------------------------------------

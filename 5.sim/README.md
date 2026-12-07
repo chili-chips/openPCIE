@@ -50,6 +50,7 @@
   * [Example: the Gen2 speed change](#example-the-gen2-speed-change)
   * [What this showed about pcieVHost](#what-this-showed-about-pcievhost)
   * [The hard macro under Data Link faults and in Recovery](#the-hard-macro-under-data-link-faults-and-in-recovery)
+  * [Our openCologne-PCIE endpoint behind the hard macro](#our-opencologne-pcie-endpoint-behind-the-hard-macro)
   * [Still to measure](#still-to-measure)
 * [Simulation issues](#simulation-issues)
   * [pcieVHost: what we added or removed](#pcievhost-what-we-added-or-removed)
@@ -182,6 +183,8 @@ Our RTL is 100% SystemVerilog and passes Verilator lint (`run-lint.sh`); the co-
 | `BUFG`, `BUFGCTRL`, `IBUFDS_GTE2`, `RAMB36E1`, `FDCE` | plain Verilog | expected to work |
 
 Verilator would also need `--timing` for the whole test bench: `tb.sv` and the PIPE model make clocks with `#` delays, and VProc waits a delta cycle for each `UpdateResponse`. VProc's `-GDISABLE_DELTA` drops that wait, but would not save `--timing`, and changes the handshake pcievhost runs its link on.
+
+Without the hard macro, Verilator and Icarus do run: `make run RC=model SIM=verilator` or `SIM=icarus` runs [the RC model](#the-rc-model) against the endpoint model, with `PHY=none` or `core`, or on the serial line, and matches XSIM line for line.
 
 #### Why VCD and not FST?
 
@@ -350,22 +353,24 @@ Always printed, with no define: the LTSSM state on every transition, `pl_phy_lnk
 
 Two scripts in `5.sim`: [`run-sanity.sh`](run-sanity.sh) and [`run-regression.sh`](run-regression.sh). Run them after `source ../4.build/set-env.sh` (Vivado for XSIM). They print one line per run, keep the logs in `obj/sanity/` and `obj/regression/`, and exit non-zero on a failure. Make variables pass through (`bash run-sanity.sh SEED=2`). A run passes when it exits 0 and ends with its result: `FIRMWARE RESULT 0x0000face (PASS)` with the hard macro (`RC=hm`), `RC MODEL RESULT: PASS` with the RC model (`RC=model`).
 
-**Sanity**, after every change: `bash run-sanity.sh`, six runs and the SOC bench, about 5 minutes. XSIM and JanusHDL must also print the same `===>` lines.
+**Sanity**, after every change: `bash run-sanity.sh`, eight runs and the SOC bench, about 5 minutes. JanusHDL, Verilator and Icarus must also print the same `===>` lines as XSIM.
 
 ```sh
 make run                          # hard macro + eduBOS5 firmware
 make run CPU=vproc                # the same, the firmware compiled for the host
 make run RC=model                 # the Artix-7 RC model, XSIM
 make run RC=model SIM=janushdl    # the same in JanusHDL
+make run RC=model SIM=verilator   # in Verilator
+make run RC=model SIM=icarus      # in Icarus
 make run RC=model IFACE=serial    # on the serial line
 make run RC=model SIM_LANES=4     # x4
 bash soc/run-soc.sh all           # the SOC alone, below
 ```
 
-**Regression**, before a push: `bash run-regression.sh`, 32 checks, about 15 minutes (`JOBS=1`: 37). It runs `JOBS` at a time (`-j N`; default half the cores, at most one per 3 GB of free memory; a run peaks at 1.5 GB, all eight at 10 GB), each in its own `obj/regression/<name>/` (`make RUN_DIR=`), the longest first. `JOBS=1` runs them one by one, here. The sanity runs, and:
+**Regression**, before a push: `bash run-regression.sh`, 38 checks, about 15 minutes (`JOBS=1`: 37). It runs `JOBS` at a time (`-j N`; default half the cores, at most one per 3 GB of free memory; a run peaks at 1.5 GB, all eight at 10 GB), each in its own `obj/regression/<name>/` (`make RUN_DIR=`), the longest first. `JOBS=1` runs them one by one, here. The sanity runs, and:
 
 - Hard macro: Gen1, the speed-change test, x4 at Gen1 and Gen2, `VARIANT=switched`, `PIO_BURST=0` (the board's firmware), `CPU=iss`, `CORE=picorv32`, and the endpoint's faults (`SIM_FAULT=crs`, `late`, `nocpl`).
-- RC model: Gen1, the speed-change test, x4, serial, both PIPE PHYs (`PHY=core`, `PHY=hm`), the literal lab RC (`A7RC=1`), 1000 mixed requests (`MIX=1000`), and the same three faults.
+- RC model: Gen1, the speed-change test, x4, serial, both PIPE PHYs (`PHY=core`, `PHY=hm`), the literal lab RC (`A7RC=1`), 1000 mixed requests (`MIX=1000`), the same three faults, and `PHY=core` in Verilator and Icarus.
 - `make regress RC=model SEEDS=100`, `make mutants`, and eduBOS5's RV32M and halt benches ([`run-muldiv.sh`](../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-muldiv.sh), [`run-halt.sh`](../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-halt.sh)).
 
 **The SOC alone**, [`soc/run-soc.sh`](soc/run-soc.sh) (Verilator, seconds; from openCologne-PCIE): `soc_top` with a stand-in for the PCIE stack, each test with its own firmware from [`3.sw/tests`](../3.sw/tests):
@@ -841,7 +846,7 @@ Command line configurable variables:
      vproc  the 3.sw firmware, compiled for the host (usercode/VUserMain0.cpp)
      iss    the rv32 ISS, executing firmware.elf
   CORE:         edubos5, edubos5_3stg or picorv32: the RTL core, or the ISS timing model (default edubos5, at x4 Gen2 edubos5_3stg)
-  SIM:          xsim, or janushdl (JanusHDL, jhdl 0.26 or later) for make, run and regress with RC=model, PHY=none or core (default xsim)
+  SIM:          xsim; janushdl (JanusHDL, jhdl 0.26 or later), verilator or icarus for make, run and regress with RC=model, PHY=none or core (default xsim)
   RC:           hm (the RC_opensource DUT, tb.sv) or model (the Artix-7 RC model, tb_rc.sv; direct) (default hm)
   IFACE:        with RC=model: pipe, or serial (the serial line, 8b/10b and scrambling on; tb_rc_serial.sv) (default pipe)
   PHY:          with RC=model IFACE=pipe: none; core (the RC model as the MAC of pipe_phy_core, through pipe_mac_adapter); hm (the same in the hard macro's socket, tb_socket.sv) (default none)
@@ -1168,9 +1173,21 @@ make run RC=model SIM_GEN=1                        # Gen1 only
 make run RC=model IFACE=serial                     # on the serial line, 8b/10b and scrambling on
 make run RC=model A7RC=1                           # literal: only what the lab RC sends
 make run RC=model SIM=janushdl                     # in JanusHDL; also make regress
+make run RC=model SIM=verilator                    # in Verilator; also make regress
+make run RC=model SIM=icarus                       # in Icarus Verilog; also make regress
 ```
 
 `SIM=janushdl` runs the models in [JanusHDL](https://que.no/janushdl/) (`jhdl` 0.26 or later, with `--xprop merge`; free, closed source), which loads the same `VProc.so` as a DPI-C library. On 0.22.0, x1, `PHY=none` (37 s) and `PHY=core` (45 s) pass: 59 rules, 0 violations, firmware result `0x0000face`. `RC=hm` and `PHY=hm` need the encrypted hard macro model, which JanusHDL cannot decrypt.
+
+`SIM=verilator` builds one executable, `obj/vlt/Vtb` (`--binary --timing`), with the models linked in. `SIM=icarus` compiles `obj/tb.vvp` (Icarus 14), and `vvp` loads the models as `VProc.vpi`, built from the VIP's VPI libraries. Both take `RC=model` with `PHY=none` or `core`, and `IFACE=serial`, and print the same `===>` lines as XSIM. Build and run, x1 Gen2, 2026-12-06:
+
+| `SIM` | `PHY=none` | `PHY=core` | `IFACE=serial` |
+|---|---|---|---|
+| `xsim` | 15 s | 18 s | 51 s |
+| `verilator` | 8 s | 7 s | 12 s |
+| `icarus` | 18 s | 20 s | 841 s |
+
+All four simulators read the same source list: the bench's `.prj` (`tb_rc.prj`, `tb_rc_serial.prj`), which `make` turns into `obj/<bench>.f`, every path absolute. XSIM gets it back as `obj/<bench>.prj`, JanusHDL and Verilator with `-f`, Icarus with `-c`.
 
 #### Drive and check
 
@@ -1266,6 +1283,19 @@ Gen2 is now the x1 default, like the x1 bitstreams.
 | changes it back to Gen2 | 32 TS1, 51 TS2, 1 EIOS; idle 930 ns; L0 after 5428 ns | 30, 51, 1; 928 ns; 5222 ns | at least 1 EIOS at 2.5 GT/s |
 
 The RC model's Artix-7 RC profile is calibrated from these numbers (one run each), at x1, the Data Link faults at Gen2 only (Gen1 and x4 not measured): the replay timer, 2.84 µs (legal at Gen2 x1, +100%; not at x4, where the table is lower); 170 symbol times from a Nak to its replay (364 ns at the endpoint, with the link); Acks 98 symbol times after the TLP's end (222 ns at the endpoint, with the link; plus a TLP in progress). TLPs queued when a Nak arrives still go out, and again in the replay (not measured on the hard macro). The endpoint model keeps the table's 1728 ns. Recovery (phases 6-8: the endpoint retrains, then changes the link to Gen1 and back): 18 TS2 from the first received without a speed change, idle 1186 ns before Gen1 and 946 ns before Gen2; the retrain and the change to Gen2 end 5% and 4% sooner than the hard macro's, the change to Gen1 0.3% later.
+
+**Checked again on 2026-12-06** (openPCIE_BFM e74bf2c, `make run HM_PROBE=1` with `RC=hm` and `RC=model`): the RC model of 9fa8a38 and of e74bf2c give the same lines, and both match the hard macro as above, within 1-5% on every time. One difference: the hard macro's Acks and its Nak after a bad LCRC come 222 to 246 ns after the TLP, the model's always at 222 ns.
+
+### Our openCologne-PCIE endpoint behind the hard macro
+
+`make run EP=ocp` (with `RC=hm`, x1, `SIM=xsim`) puts the [openCologne-PCIE](https://github.com/chili-chips/openCologne-PCIE) endpoint RTL behind the `PCIE_2_1` hard macro, in place of the pcieVHost endpoint: its `pcie_top` (MAC, DLL, TL, SOC with its firmware), compiled from `OCP_DIR` (default `/mnt/nfs/0.Git-Repo/opencologne-pcie`) into an XSIM library of its own, `ocp`, as both projects name modules alike.
+
+    PCIE_2_1 <-16-bit PIPE-> pipe_phy_core <-> gearbox <-> pipe_phy_core <-64-bit PIPE-> openCologne-PCIE pcie_top
+      (125 MHz, 2 symbols)                    (models/phy_top.EP-oCP.sv)       (models/ocp_ep.sv, 31.25 MHz, 8 symbols)
+
+The gearbox carries the symbols between the two clocks, one queue each way, and reports a queue that runs empty or overfull. The run prints both LTSSMs, the endpoint's `dll_up` and `fw_pass`, and at the end its link counters.
+
+First run, 2026-12-06 (SIM_GEN=2, the RTL CPU): `FIRMWARE RESULT 0x0000face (PASS)`. Both sides in L0 at 76 us, once, no Recovery; the hard macro offered Gen2 and stayed at 2.5 GT/s. Enumeration, BAR0 and BAR2 reads and writes, single and 32-DW bursts: all 223 firmware TLPs completed. The endpoint's link counters all 0 (no code or disparity errors, bad TLPs or DLLPs, Naks, replays), no assertion from either side, the gearbox never empty or full.
 
 ### Still to measure
 

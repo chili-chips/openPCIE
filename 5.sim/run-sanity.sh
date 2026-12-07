@@ -6,8 +6,8 @@
 # Sanity, after every change: the hard macro + firmware (RC=hm) and the
 # Artix-7 RC model (RC=model) once each way, and the SOC alone (soc/run-soc.sh:
 # Tx batches, the Rx ring, the request layer). Each run must end with its PASS
-# (FIRMWARE RESULT for RC=hm, RC MODEL RESULT for RC=model) and exit 0; XSIM
-# and JanusHDL must print the same ===> lines.
+# (FIRMWARE RESULT for RC=hm, RC MODEL RESULT for RC=model) and exit 0;
+# JanusHDL, Verilator and Icarus must print the same ===> lines as XSIM.
 # Prints one line per run, logs in obj/sanity/; exits 1 if any run fails.
 # Needs the environment of 4.build/set-env.sh (Vivado for XSIM).
 #
@@ -33,6 +33,8 @@ run hm            "$@"
 run hm-vproc      CPU=vproc "$@"
 run model         RC=model "$@"
 run model-janus   RC=model SIM=janushdl "$@"
+run model-vlt     RC=model SIM=verilator "$@"
+run model-icarus  RC=model SIM=icarus "$@"
 run model-serial  RC=model IFACE=serial "$@"
 run model-x4      RC=model SIM_LANES=4 "$@"
 
@@ -40,11 +42,14 @@ t0=$SECONDS
 if bash soc/run-soc.sh all > $LOG/soc.log 2>&1; then ok=PASS; else ok=FAIL; fails=$((fails + 1)); fi
 printf '%-14s %4d s  %-4s %-34s %s\n' soc $((SECONDS - t0)) $ok "soc/run-soc.sh all" "$(grep -a -c 'TEST PASSED' $LOG/soc.log) of 3 PASSED"
 
-if diff -q <(grep -a '===>' $LOG/model.log) <(grep -a '===>' $LOG/model-janus.log) > /dev/null; then
-    echo "XSIM = JanusHDL: the same ===> lines"
-else
-    echo "XSIM and JanusHDL differ: diff <(grep -a '===>' $LOG/model.log) <(grep -a '===>' $LOG/model-janus.log)"
-    fails=$((fails + 1))
-fi
+for s in janus:JanusHDL vlt:Verilator icarus:Icarus; do
+    n=model-${s%%:*} s=${s#*:}
+    if diff -q <(grep -a '===>' $LOG/model.log) <(grep -a '===>' $LOG/$n.log) > /dev/null; then
+        echo "XSIM = $s: the same ===> lines"
+    else
+        echo "XSIM and $s differ: diff <(grep -a '===>' $LOG/model.log) <(grep -a '===>' $LOG/$n.log)"
+        fails=$((fails + 1))
+    fi
+done
 echo "sanity: $fails failed"
 [ $fails = 0 ]

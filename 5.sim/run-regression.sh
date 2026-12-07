@@ -5,7 +5,7 @@
 #
 # Regression, before a push: the sanity runs, then the link widths and rates,
 # the switched variant, the other CPUs and cores, the endpoint's faults
-# (SIM_FAULT) on both RCs, the RC model's PHYs and load, 100 random seeds of
+# (SIM_FAULT) on both RCs, openCologne-PCIE's endpoint behind the hard macro, the RC model's PHYs and load, 100 random seeds of
 # the tester, the checker against broken endpoints (mutants), and eduBOS5's
 # RV32M and halt benches.
 # A run that fails by design is reported as "known"; update KNOWN when that
@@ -136,11 +136,11 @@ soc() {  # name: the SOC alone (soc/tb_soc.sv, Verilator): the Tx batches, the
     result $n $((SECONDS - t0)) $ok "soc/run-soc.sh all (tx, rx, cpl)" "$(grep -a -c 'TEST PASSED' $LOG/$n.log) of 3 PASSED"
 }
 
-sim_match() {  # XSIM and JanusHDL print the same ===> lines (model, model-janus)
-    if diff -q <(grep -a '===>' $LOG/model.log) <(grep -a '===>' $LOG/model-janus.log) > /dev/null; then
-        report sim-match 0 1 "XSIM = JanusHDL, RC=model" "the same ===> lines"
+sim_match() {  # name, run, simulator: it prints the same ===> lines as XSIM (model)
+    if diff -q <(grep -a '===>' $LOG/model.log) <(grep -a '===>' $LOG/$2.log) > /dev/null; then
+        report $1 0 1 "XSIM = $3, RC=model" "the same ===> lines"
     else
-        report sim-match 0 0 "XSIM = JanusHDL, RC=model" "diff the ===> lines of model.log and model-janus.log"
+        report $1 0 0 "XSIM = $3, RC=model" "diff the ===> lines of model.log and $2.log"
     fi
 }
 
@@ -166,11 +166,24 @@ job hm-picorv32         1 run CORE=picorv32 "$@"
 job hm-fault-crs        1 run SIM_FAULT=crs RUN_US=2000 "$@"
 job hm-fault-late       1 run SIM_FAULT=late "$@"
 job hm-fault-nocpl      1 run SIM_FAULT=nocpl RUN_US=3000 "$@"
+# openCologne-PCIE's endpoint RTL behind the hard macro (EP=ocp), from the
+# checkout beside this one (or OCP_DIR)
+if [ -f "${OCP_DIR:-$HERE/../../opencologne-pcie}/5.sim/rtl.f" ]; then
+    job hm-ocp          1 run EP=ocp "$@"
+else
+    echo "hm-ocp: not run, no openCologne-PCIE checkout in ${OCP_DIR:-$HERE/../../opencologne-pcie} (OCP_DIR)"
+fi
 
 # The Artix-7 RC model (RC=model)
 job model               1 run RC=model "$@"
 job model-janus         1 run RC=model SIM=janushdl "$@"
-check sim-match           sim_match
+check sim-match           "sim_match sim-match model-janus JanusHDL"
+job model-vlt           1 run RC=model SIM=verilator "$@"
+check sim-match-vlt       "sim_match sim-match-vlt model-vlt Verilator"
+job model-icarus        1 run RC=model SIM=icarus "$@"
+check sim-match-icarus    "sim_match sim-match-icarus model-icarus Icarus"
+job model-vlt-core      1 run RC=model SIM=verilator PHY=core "$@"
+job model-icarus-core   1 run RC=model SIM=icarus PHY=core "$@"
 job model-gen1          1 run RC=model SIM_GEN=1 "$@"
 job model-speed         1 run RC=model SIM_SPEED_TEST=1 "$@"
 job model-x4            1 run RC=model SIM_LANES=4 "$@"
