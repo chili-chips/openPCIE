@@ -23,7 +23,12 @@ SEED=${SEED:-$((RANDOM + 1))}
 VSEED=(+verilator+rand+reset+2 "+verilator+seed+$SEED")
 [ "$SEED" = off ] && VSEED=()
 echo "SEED=$SEED"
-W=$(mktemp -d /tmp/power_up_edubos5.XXXX)
+W=$(mktemp -d "${TMPDIR:-/tmp}/power_up_edubos5.XXXX")
+# the work folder goes when the run completes; when it fails or is stopped,
+# it stays and its path is printed
+PASSED=0
+trap '[ $PASSED = 1 ] && rm -rf "$W" || echo "work folder kept: $W"' EXIT
+trap 'echo; echo "run-power-up: stopped"; exit 130' INT TERM
 cd "$W"
 
 sv2v -DRISCV_FORMAL "${SRC[@]}" > all.v
@@ -47,4 +52,4 @@ for cfg in 0:0 1:0 1:1; do
     -Mdir vl_$en$rs "${SRC[@]}" "$HERE"/vmain.cpp > vl_$en$rs.log 2>&1
   ./vl_$en$rs/Vtb "${VSEED[@]}" | grep '^t='
 done
-echo "work folder: $W"
+PASSED=1

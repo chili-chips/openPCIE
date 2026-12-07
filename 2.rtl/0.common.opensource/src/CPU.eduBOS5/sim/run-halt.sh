@@ -31,7 +31,12 @@ VSEED=(+verilator+rand+reset+2 "+verilator+seed+$SEED")
 [ "$SEED" = off ] && VSEED=(+verilator+seed+1)
 echo "SEED=$SEED"
 SIM_TIMEOUT=${SIM_TIMEOUT:-600}
-W=$(mktemp -d /tmp/halt_edubos5.XXXX)
+W=$(mktemp -d "${TMPDIR:-/tmp}/halt_edubos5.XXXX")
+# the work folder goes when the run passes; when it fails or is stopped, it
+# stays and its path is printed
+PASSED=0
+trap '[ $PASSED = 1 ] && rm -rf "$W" || echo "work folder kept: $W"' EXIT
+trap 'echo; echo "run-halt: stopped"; exit 130' INT TERM
 cd "$W"
 fails=0
 
@@ -63,9 +68,9 @@ for cfg in 0:0 1:0 1:1; do  # EN_WAIT4REGS:RF_SYNC_READ
     done
   done
 done
-echo "work folder: $W"
 echo "run-halt: $fails of 12 configurations failed"
 [ $fails = 0 ]
+PASSED=1
 
 # -----------------------------------------------------------------------------
 # Project:     openPCIE

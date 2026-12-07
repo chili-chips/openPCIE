@@ -31,8 +31,9 @@
 #   EN_WAIT4REGS  0 (default): the 2-stage core; 1: the 3-stage core
 #   jobs          parallel checks (default: all CPUs)
 #   checks        make targets, e.g. "insn_add_ch0 reg_ch0" (default: all)
-# Results: the work folder printed at the end, one folder per check. Exits 1 unless
-# every check passes; without LEGAL=1 (no traps in eduBOS5) some do not.
+# Results: the work folder, one folder per check, kept and printed at the end
+# when a check fails (removed when all pass). Exits 1 unless every check
+# passes; without LEGAL=1 (no traps in eduBOS5) some do not.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 C=$HERE/..
@@ -40,7 +41,12 @@ RVF=${RISCV_FORMAL:?set RISCV_FORMAL to a riscv-formal clone}
 EN=${1:-0}
 JOBS=${2:-$(nproc)}
 CHECKS=${3:-}
-W=$(mktemp -d /tmp/rvf_edubos5_$EN.XXXX)
+W=$(mktemp -d "${TMPDIR:-/tmp}/rvf_edubos5_$EN.XXXX")
+# the work folder goes when every check passes; when one fails or the run is
+# stopped, it stays and its path is printed
+PASSED=0
+trap '[ $PASSED = 1 ] && rm -rf "$W" || echo "work folder kept: $W/cores/edubos5"' EXIT
+trap 'echo; echo "run-riscv-formal: stopped"; exit 130' INT TERM
 ln -s "$RVF/checks" "$RVF/insns" "$W/"
 mkdir -p "$W/cores/edubos5"
 # the core (edubos5.filelist, rendered by 4.build/hw_build.openXC7/filelist.sh)
@@ -94,12 +100,12 @@ res=$(for c in $CHECKS; do
   echo "$c ${s:-NONE}"
 done)
 echo "$res" | sort -k2 | awk '{print} {n[$2]++} END {for (s in n) printf "== %s: %d\n", s, n[s]}'
-echo "work folder: $W/cores/edubos5"
 bad=$(echo "$res" | awk '$2 != "PASS"' | wc -l)
 if [ "$bad" != 0 ]; then
   echo "FAILED: $bad of $(echo "$res" | wc -l) checks did not pass (NONE: no result, see make.log)"
   exit 1
 fi
+PASSED=1
 echo "PASSED: $(echo "$res" | wc -l) checks"
 
 # -----------------------------------------------------------------------------
