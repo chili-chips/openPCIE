@@ -29,10 +29,14 @@
 # Both versions use the same generated CSR (4.build/csr_build/generated-files)
 # and the same firmware.hex (4.build/sw_build) for the RAM contents.
 #
-# The Xilinx hard macros and the BRAM macro are black boxes turned into ports
-# (expose -evert): their inputs are compared, their outputs are shared free
-# inputs. equiv_induct starts from any state, so logic that is only constant
-# after reset shows up as unproven and needs a look by hand.
+# The Xilinx hard macros and the BRAM macro are black boxes.
+# equiv_make pairs each with its namesake in the other version: their
+# inputs are compared, their outputs are shared free inputs, which
+# equiv_induct -ignore-unknown-cells leaves out of its model (yosys#6620).
+# hierarchy -check makes any other module with no definition an error: a
+# file missing from a list would otherwise pass as an unknown cell, ignored
+# on both sides. equiv_induct starts from any state, so logic that is only
+# constant after reset shows up as unproven and needs a look by hand.
 #
 # Needs yosys from openXC7 v1.0.0: source ../set-env.sh first. The tool
 # commands can be overridden: YOSYS (+ YOSYS_ARGS), YOSYS_CONFIG,
@@ -114,8 +118,7 @@ DESIGN=$(design_rtl "$RTL" $CPU)
 files() {  # $1 = src dir
   echo bb.sv bram_bb.sv fdce.sv $(echo "$DESIGN" | sed "s#^$RTL/0.common.opensource/src/#$1/#")
 }
-BB="t:PCIE_2_1 t:GTPE2_CHANNEL t:GTPE2_COMMON t:MMCME2_ADV t:BUFG t:BUFGCTRL t:IBUFDS_GTE2 t:RAMB36E1 t:BRAM_TDP_MACRO"
-PREP="hierarchy -top $TOP; proc; flatten; memory; async2sync"
+PREP="hierarchy -check -top $TOP; proc; flatten; memory; async2sync"
 
 REN=""
 if [ -n "$MAP" ]; then   # rename gold objects to their gate names (skip names the gold already has)
@@ -139,17 +142,17 @@ cat > eq.ys <<EOF
 read_slang -D SYN_YOSYS_BUG -D PCIE_LANES=$LANES ${GEN:+-D PCIE_GEN=$GEN} $CPU_DEF --top $TOP -I $GOLD/pcie -I $GOLD $(files $GOLD)
 $PREP
 $REN
-expose -evert $BB; opt_clean; rename $TOP gold; design -stash gold
+opt_clean; rename $TOP gold; design -stash gold
 read_slang -D SYN_YOSYS_BUG -D PCIE_LANES=$LANES ${GEN:+-D PCIE_GEN=$GEN} $CPU_DEF --top $TOP -I $GATE/pcie -I $GATE $(files $GATE)
 $PREP
-expose -evert $BB; opt_clean; rename $TOP gate; design -stash gate
+opt_clean; rename $TOP gate; design -stash gate
 design -copy-from gold -as gold gold
 design -copy-from gate -as gate gate
 equiv_make gold gate eq
 hierarchy -top eq
 $EXTRA
 equiv_simple -seq 3
-equiv_induct -seq 3
+equiv_induct -ignore-unknown-cells -seq 3
 equiv_status
 EOF
 rc=0
