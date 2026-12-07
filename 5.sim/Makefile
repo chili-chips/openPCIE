@@ -552,8 +552,10 @@ endif
 
 # EP (RC=hm): pcievhost (default), the pcieVHost endpoint (models/phy_top.EP-PIPE-BFM.sv);
 # ocp, openCologne-PCIE's endpoint RTL from OCP_DIR (models/phy_top.EP-oCP.sv,
-# models/ocp_ep.sv), its sources (OCP_DIR/5.sim/rtl.f) and the GateMate cell
-# models (OCP_CELLS) compiled into the library ocp; its firmware OCP_FW.
+# models/ocp_ep.sv), its sources (its lists, rendered by its filelist.sh:
+# openPCIE_BFM's bfm.filelist, 2.rtl/pcie_top.filelist, 5.sim/ep_rtl.f) and
+# the GateMate cell models (OCP_CELLS) compiled into the library ocp; its
+# firmware OCP_FW.
 # x1, direct, xsim. It is Gen1: the hard macro must not change the rate
 EP               ?= pcievhost
 # OCP_DIR: by default a checkout beside this one
@@ -564,7 +566,7 @@ ifeq ($(filter pcievhost ocp,$(EP)),)
   $(error EP must be pcievhost or ocp (got "$(EP)"))
 endif
 ifeq ($(EP),ocp)
-  ifeq ($(wildcard $(OCP_DIR)/5.sim/rtl.f),)
+  ifeq ($(wildcard $(OCP_DIR)/2.rtl/pcie_top.filelist),)
     $(error EP=ocp needs an openCologne-PCIE checkout in OCP_DIR (got "$(OCP_DIR)"))
   endif
   ifneq ($(RC)$(SIM)$(SIM_LANES)$(VARIANT)$(HM_PROBE)$(SIM_FAULT)$(SIM_SPEED_TEST),hmxsim1direct0none0)
@@ -572,7 +574,8 @@ ifeq ($(EP),ocp)
   endif
 endif
 OCP_F            = $(VOBJDIR)/ocp.f
-OCP_BUILD        = { echo $(OCP_CELLS); sed -e 's|//.*||' -e '/^[[:space:]]*$$/d' -e 's|^|$(OCP_DIR)/5.sim/|' $(OCP_DIR)/5.sim/rtl.f; \
+OCP_BUILD        = { echo $(OCP_CELLS); bash $(OCP_DIR)/4.build/hw_build/filelist.sh $(OCP_DIR)/5.sim/vip/openPCIE_BFM/2.rtl/bfm.filelist \
+                     $(OCP_DIR)/2.rtl/pcie_top.filelist $(OCP_DIR)/5.sim/ep_rtl.f; \
                      echo $(OCP_DIR)/5.sim/models/ep_sva.sv; echo $(CURDIR)/models/ocp_ep.sv; } > $(OCP_F) && \
                    cp -f $(OCP_FW) $(RUN_DIR)/ocp_firmware.hex && cd $(RUN_DIR) && $(XVLOG) --sv --work ocp -f $(OCP_F)
 FW_DIR           = $(VOBJDIR)/fw
