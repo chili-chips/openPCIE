@@ -226,7 +226,7 @@ endif
 # --------------------------------------------
 # SIM: xsim (default); for make, make run and make regress with RC=model,
 # PHY=none or core, also:
-#   janushdl   JanusHDL (jhdl 0.26 or later; free, closed source); compiles the
+#   janushdl   JanusHDL (jhdl 0.31 or later; free, closed source); compiles the
 #              sources at each run, loads VProc.so as a DPI-C library
 #   verilator  Verilator 5 (--timing): one executable, the models linked in
 #              (DPI-C), obj/vlt/Vtb
@@ -615,9 +615,11 @@ SIM_DEFS        = $(filter-out --define -i $(VIP_DIR)/hdl/headers $(VIP_DIR)/hdl
                    PCIE_LANES=$(SIM_LANES) PCIE_GEN=$(SIM_GEN) $(if $(filter 4,$(SIM_LANES)),PIPE_X4)
 
 # JanusHDL. --xprop merge: an if or a case on X runs every branch and merges
-# the results, and the run lists where that happened (jhdl 0.26 or later)
+# the results, and the run lists where that happened. --strict: code IEEE 1800
+# forbids is an error, also where its meaning is clear (without it: a warning,
+# simulated as written; jhdl 0.31 or later)
 JHDL            ?= jhdl
-JHDLFLAGS        = --top $(TB_NAME) --timescale $(TIMESCALE) --xprop merge $(addprefix +define+,$(SIM_DEFS)) -f $(SRC_F) \
+JHDLFLAGS        = --top $(TB_NAME) --timescale $(TIMESCALE) --xprop merge --strict $(addprefix +define+,$(SIM_DEFS)) -f $(SRC_F) \
                    --sv-lib $(VPROC_SO) $(addprefix +,$(PLUSARGS))
 
 # Verilator: one executable with the models' libraries linked in (VLT_EXE).
@@ -880,7 +882,7 @@ help:
 	@$(info $(SPC) $(SPC) $(SPC)   vproc  the 3.sw firmware, compiled for the host (usercode/VUserMain0.cpp))
 	@$(info $(SPC) $(SPC) $(SPC)   iss    the rv32 ISS, executing firmware.elf)
 	@$(info $(SPC) $(SPC) CORE:         edubos5, edubos5_3stg or picorv32: the RTL core, or the ISS timing model (default edubos5, at x4 Gen2 edubos5_3stg))
-	@$(info $(SPC) $(SPC) SIM:          xsim; janushdl (JanusHDL, jhdl 0.26 or later), verilator or icarus for make, run and regress with RC=model, PHY=none or core (default xsim))
+	@$(info $(SPC) $(SPC) SIM:          xsim; janushdl (JanusHDL, jhdl 0.31 or later), verilator or icarus for make, run and regress with RC=model, PHY=none or core (default xsim))
 	@$(info $(SPC) $(SPC) RC:           hm (the RC_opensource DUT, tb.sv) or model (the Artix-7 RC model, tb_rc.sv; direct) (default hm))
 	@$(info $(SPC) $(SPC) EP:           with RC=hm: pcievhost, or ocp (openCologne-PCIE's endpoint RTL from OCP_DIR; x1, direct) (default pcievhost))
 	@$(info $(SPC) $(SPC) IFACE:        with RC=model: pipe, or serial (the serial line, 8b/10b and scrambling on; tb_rc_serial.sv) (default pipe))
