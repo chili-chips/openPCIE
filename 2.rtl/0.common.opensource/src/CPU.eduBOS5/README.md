@@ -88,7 +88,7 @@ The openPCIE SOC does that: only the CPU writes its RAM, so nothing has to stop 
 | Icarus Verilog + sv2v | 13.0, v0.0.13 | 4-state power-up; RV32M test, also with the DSP48E1 primitive (14.0) | [`sim/run-power-up.sh`](sim/run-power-up.sh), [`sim/run-muldiv.sh`](sim/run-muldiv.sh) |
 | Verible | v0.0-4302-gc6b29d62 | style lint, format | `run-lint.sh`, `run-format.sh` |
 | Yosys + slang (`read_slang`), openXC7 v1.0.0 | 0.69 | lint; equivalence (LEQ): an RTL change keeps behaviour | `run-lint.sh`, `run-leq.sh` |
-| Yosys `sat` (k-induction) | 0.71+134 | the static multicycle proof, unbounded | [`formal/run-mcp-formal.sh`](formal/run-mcp-formal.sh) |
+| Yosys `sat` (k-induction) | 0.71+220 | the static multicycle proof, unbounded | [`formal/run-mcp-formal.sh`](formal/run-mcp-formal.sh) |
 | ABC `bmc3`, `pdr` (`yosys-abc`) | 1.01, in Yosys 0.69 | the miter; bounded runs | [`formal/run-mcp-formal.sh`](formal/run-mcp-formal.sh) |
 | Vivado | 2026.1 | timing with the multicycle constraint; Fmax, area | [`edubos5.3STG-ONLY.mcp.tcl`](edubos5.3STG-ONLY.mcp.tcl) |
 | openXC7 (nextpnr) | v1.0.0 | Fmax, area | [4.build/hw_build.openXC7](../../../../4.build/hw_build.openXC7/README.md) |

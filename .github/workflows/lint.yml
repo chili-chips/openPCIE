@@ -5,8 +5,8 @@
 # RTL lint gate: 4.build/hw_build.openXC7/run-lint.sh: eduBOS5 (the default) x4
 # and x1, and PicoRV32 x4; phases tags, verilator, yosys, reset, ram, iob,
 # checkrtl and slang. The cdc, check-timing and methodology phases need Vivado; the verible
-# phase is gated in verible.yml. Tools: OSS CAD Suite 2026-11-26 for Yosys
-# with the yosys-slang plugin (local lint uses openXC7 main's Yosys), and
+# phase is gated in verible.yml. Tools: OSS CAD Suite 2026-12-09 for Yosys
+# with the yosys-slang plugin (the Yosys of the local runs too), and
 # Verilator built from master at VERILATOR_REV (cached), the revision of the
 # local runs (4.build/README.md, Tool versions), as its newer checks are not
 # in the suite yet; and checkrtl, a Yosys plugin, built for the suite's Yosys
@@ -22,7 +22,7 @@ env:
   VERILATOR_REV: v5.054-550-g7d00ea0d   # git describe; built from its hash
   VERILATOR_SHA: 7d00ea0d
   CHECKRTL_SHA: 17fbba4a                # chipsalliance/uhdm2rtlil, 2026-12-08
-  OSS_CAD_SUITE_VERSION: '2026-11-26'
+  OSS_CAD_SUITE_VERSION: '2026-12-09'
 
 jobs:
   run-lint:
