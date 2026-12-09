@@ -43,6 +43,7 @@ Validated versions. "Board": bitstream tested on hardware; "builds": completes, 
 | Verilator | 5.055 (devel, master `v5.054-550-g7d00ea0d`, 2026-12-06; CI builds the same) | `run-lint.sh`, `run-lintcrux.sh` | checks |
 | JanusHDL | 0.22.0 | co-sim of the RC model (`make SIM=janushdl RC=model run`); free, closed source | runs: `PHY=none` x1 and x4, `PHY=core` x1 pass |
 | Verible | v0.0-4302-gc6b29d62 | `run-format.sh`, `run-lint.sh`, `run-lintcrux.sh` | formats, checks |
+| checkrtl (Yosys plugin, chipsalliance/uhdm2rtlil) | `17fbba4a` (2026-12-08), built for the Yosys in use; CI builds the same for OSS CAD Suite 2026-11-26 | `run-lint.sh` checkrtl phase: clock and reset crossings, the clocks against the XDC | checks |
 | LintCrux CLI | 1.2.0 (free), with svlint v0.9.5 and slang from OSS CAD Suite 2026-11-26 | [`run-lintcrux.sh`](lintcrux_build/run-lintcrux.sh): Verilator, Verible, slang and svlint in one run, gated by an empty baseline (`lintcrux.yml`, SARIF to code scanning) | checks |
 | ABC (`yosys-abc`) | 1.01, in openXC7's Yosys 0.69 | formal: the eduBOS5 multicycle miter, bounded runs (`bmc3`); the proof itself is Yosys `sat`, k-induction | checks |
 | SymbiYosys (`sby`) | v0.69 | formal: riscv-formal on eduBOS5, with ABC `bmc3` | checks |

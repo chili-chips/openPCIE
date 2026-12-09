@@ -5,7 +5,7 @@
 # Accepted lint findings, read by run-lint.sh.
 #
 # One waiver per line:  <phase> <regex>
-#   <phase>  tags | verilator | yosys | reset | ram | iob | slang | verible |
+#   <phase>  tags | verilator | yosys | reset | ram | iob | checkrtl | slang | verible |
 #            cdc | check-timing | methodology
 #   <regex>  extended regex (grep -E), matched against one finding line as it
 #            appears in <phase>.all of a run-lint.sh work directory
@@ -144,3 +144,51 @@ methodology ^LUTAR-1 Warning: LUT cell u_pcie/u_clk_rst_gen/u_rst_sync0_i_1, .* 
 # methodology: the SOC RAMs answer the next clock by design (the CPU and the
 # Tx fetch take the data straight from the RAM), so no output register is merged
 methodology ^SYNTH-6 Warning: The timing for the instance u_soc/(ram_reg_[0-9]+|rx_pl_reg|tx_pl_reg), implemented as a RAM block
+
+# ---- checkrtl (added 2026-12-08, with the phase) ----
+# The PIPE clock: pipe_clk (BUFGCTRL u_pipe_clk of the MMCM's CLKOUT0 and
+# CLKOUT1) and clk125 (CLKOUT0) come from one MMCM, so they are synchronous,
+# and the XDC times them so: its generated clocks on u_pipe_clk/O come from
+# I0 and I1, and no clock group sets them apart from clk_125mhz_x0y0. checkrtl
+# (17fbba4a) makes the output of a clock mux a domain of its own, asynchronous
+# to its inputs, even when the constraints derive both mux clocks from them
+# (draft issue, minimal repro: a flop of CLKOUT0 into one of the mux is a cdc
+# finding, into one of CLKOUT1 is not). So it reports the crossings between
+# clk125 and pipe_clk, which Vivado times as synchronous paths; the
+# synchronizers there (drp_done_r1, x16_r1, ...) add latency only. Each
+# waiver names the signals and the two clocks
+checkrtl ^src/pcie/chan_retune\.sv:[0-9]+: 'u_pcie\.u_phy_top\.u_gtp_wrapper\.g_lane\[[0-3]\]\.u_xcvr\.u_chan_retune\.(x16_r1|start_r1)' cdc/logic: register in clock clk_125mhz_x0y0 \(u_pcie\.u_clk_rst_gen\.clk_125mhz\) captures [^ ]+, from clock \{u_pcie\.u_clk_rst_gen\.clk_250mhz, u_pcie\.u_clk_rst_gen\.clk_125mhz\},
+checkrtl ^src/pcie/init_ctrl\.sv:[0-9]+: 'u_pcie\.u_phy_top\.u_gtp_wrapper\.u_init_ctrl\.drp_clk_rst_r1' cdc/logic: register in clock clk_125mhz_x0y0 \(u_pcie\.u_clk_rst_gen\.clk_125mhz\) captures [^ ]+, from clock \{u_pcie\.u_clk_rst_gen\.clk_250mhz, u_pcie\.u_clk_rst_gen\.clk_125mhz\},
+checkrtl ^src/pcie/gtp_wrapper\.sv:[0-9]+: 'u_pcie\.u_phy_top\.u_gtp_wrapper\.vote_armed' cdc/logic: register in clock \{u_pcie\.u_clk_rst_gen\.clk_250mhz, u_pcie\.u_clk_rst_gen\.clk_125mhz\} captures [^ ]+, from clock clk_125mhz_x0y0 \(u_pcie\.u_clk_rst_gen\.clk_125mhz\),
+checkrtl ^checkrtl_models/BUFGCTRL\.sv:[0-9.-]+: 'u_pcie\.u_clk_rst_gen\.u_pipe_clk\.s0_m' cdc/logic: register in clock clk_125mhz_x0y0 \(u_pcie\.u_clk_rst_gen\.clk_125mhz\) captures u_pcie\.pipe_clk_sel, from clock \{u_pcie\.u_clk_rst_gen\.clk_250mhz, u_pcie\.u_clk_rst_gen\.clk_125mhz\},
+checkrtl ^src/pcie/init_ctrl\.sv:[0-9]+: 'u_pcie\.u_phy_top\.u_gtp_wrapper\.u_init_ctrl\.drp_done_r1( \[[0-3]\])?' cdcdup/duplicate: [^ ]+ is synchronized into clock \{u_pcie\.u_clk_rst_gen\.clk_250mhz, u_pcie\.u_clk_rst_gen\.clk_125mhz\} in 2 places
+checkrtl ^src/pcie/init_ctrl\.sv:[0-9]+: 'u_pcie\.u_phy_top\.u_gtp_wrapper\.u_init_ctrl\.state \[[0-9:]+\]' reconv/reconvergence: register combines [0-9]+ signals that were synchronized separately from clock clk_125mhz_x0y0 \(u_pcie\.u_clk_rst_gen\.clk_125mhz\) into clock \{u_pcie\.u_clk_rst_gen\.clk_250mhz, u_pcie\.u_clk_rst_gen\.clk_125mhz\}
+# the same two clocks, as a reset: pipe_rst_n (released on pipe_clk) holds
+# init_ctrl's clk125 side; its release is a timed path of synchronous clocks
+checkrtl ^src/pcie/init_ctrl\.sv:[0-9]+: 'u_pcie\.u_phy_top\.u_gtp_wrapper\.u_init_ctrl\.drp_clk_rst_r1' rstsync/unsynchronized: asynchronous reset \{u_pcie\.clk_mmcm_lock, perst_n\} is generated in clock \{u_pcie\.u_clk_rst_gen\.clk_250mhz, u_pcie\.u_clk_rst_gen\.clk_125mhz\} and resets 2 flip-flop bits of clock clk_125mhz_x0y0 \(u_pcie\.u_clk_rst_gen\.clk_125mhz\)
+# rule sdc: clk_125mhz_x0y0 and clk_250mhz_x0y0 rename the clocks Vivado
+# derives on the MMCM outputs, which takes no -source (UG903, "Renaming
+# Auto-derived Clocks"); checkrtl wants one (draft issue)
+checkrtl ^constraints:0: 'clk_(125|250)mhz_x0y0' sdc/no_object: generated clock clk_(125|250)mhz_x0y0 \(checkrtl\.sdc:[0-9]+\) has no -source$
+# rule sdc: the false path to u_pipe_clk/S0 (a BUFGCTRL select may change at
+# any time, UG472). S0 is driven through an inverter (pipe_clk_sel_n), so
+# after flatten the pin is no net of its own and checkrtl does not find it;
+# S1, driven directly, it finds (draft issue)
+checkrtl ^constraints:0: 'u_pcie/u_clk_rst_gen/u_pipe_clk/S0' sdc/no_object: the end `u_pcie/u_clk_rst_gen/u_pipe_clk/S0` of a path the constraints cut \(checkrtl\.sdc:[0-9]+\) is not a register of the design$
+# rule sdc: refclk (refclk_p, 100 MHz) clocks the GTP's PLL0 only, a hard
+# block; the design's flops run on the clocks the MMCM makes from TXOUTCLK.
+# Vivado needs the clock to time the GT
+checkrtl ^src/RC_opensource\.sv:[0-9]+: 'refclk_p' sdc/not_a_clock: clock refclk of the constraints \(checkrtl\.sdc:[0-9]+\) is on this signal, which clocks no flip-flop of the design$
+# xctrl: eduBOS5's divider: a step loads rem by the sign of r_dif, which rem
+# makes; the setup step (md_cnt == 1) loads it from the operands first: a
+# branch whose condition and value do not depend on it, so the X cannot stay
+checkrtl ^src/CPU\.eduBOS5/edubos5\.sv:[0-9]+: 'u_soc\.cpu\.g_md\.rem \[[0-9:]+\]' xctrl/unreset_self:
+# xctrl: PicoRV32's divider (CPU=picorv32), the same: a step subtracts the
+# divisor when it fits in dividend; the start loads dividend from the operand
+# first
+checkrtl ^src/picorv32_pcpi_div\.sv:[0-9]+: 'u_soc\.cpu\.g_enable_div\.pcpi_div\.dividend \[[0-9:]+\]' xctrl/unreset_self:
+# xctrl: eduBOS5's instruction word (soc_top imem_rdat, no reset) steers the
+# CPU's FSM. Not data, but the X is not taken: the RAM port reads at the PC
+# in every clock, also during the reset, which clears the PC; the reset
+# (core_rst_n) is released on clk, so the first fetch has the word
+checkrtl ^src/soc_top\.sv:[0-9]+: 'u_soc\.imem_rdat \[[0-9:]+\]' xctrl/unreset_control:
