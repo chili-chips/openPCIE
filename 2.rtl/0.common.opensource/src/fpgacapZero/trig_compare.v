@@ -17,13 +17,15 @@
 //   6 = RISING  masked bits: all-zero → non-zero
 //   7 = FALLING masked bits: non-zero → all-zero
 //   8 = CHANGED masked bits: any bit changed from previous
-//   9 = reserved
+//   9 = EQ or CHANGED, only with BOTH_MODE=1 (the legacy TRIG_MODE "both"
+//       on the single-stage comparator); otherwise never fires, like 10-15
 //
 // All relational compares are unsigned and operate on the masked values.
 
 module trig_compare #(
     parameter W = 8,
-    parameter REL_COMPARE = 0
+    parameter REL_COMPARE = 0,
+    parameter BOTH_MODE = 0
 ) (
     input  wire [W-1:0] probe,      // current sample
     input  wire [W-1:0] probe_prev, // previous sample
@@ -37,11 +39,13 @@ module trig_compare #(
     wire [W-1:0] mv   = value      & mask;
     wire [W-1:0] mpp  = probe_prev & mask;
 
+    // One magnitude compare (<) plus the equality: > is neither < nor ==,
+    // so the relational modes share a single carry chain.
     wire eq  = (mp == mv);
     wire lt  = (REL_COMPARE != 0) && (mp <  mv);
-    wire gt  = (REL_COMPARE != 0) && (mp >  mv);
     wire leq = (REL_COMPARE != 0) && (lt | eq);
-    wire geq = (REL_COMPARE != 0) && (gt | eq);
+    wire gt  = (REL_COMPARE != 0) && !leq;
+    wire geq = (REL_COMPARE != 0) && !lt;
     wire zero_prev = (mpp == {W{1'b0}});
     wire zero_cur  = (mp  == {W{1'b0}});
     wire changed   = (mp  != mpp);
@@ -57,6 +61,7 @@ module trig_compare #(
             4'd6:    hit = zero_prev & ~zero_cur;     // RISING
             4'd7:    hit = ~zero_prev & zero_cur;     // FALLING
             4'd8:    hit = changed;                   // CHANGED
+            4'd9:    hit = (BOTH_MODE != 0) && (eq | changed);  // EQ or CHANGED
             default: hit = 1'b0;
         endcase
     end

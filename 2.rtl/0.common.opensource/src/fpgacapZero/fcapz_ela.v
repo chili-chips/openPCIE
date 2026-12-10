@@ -8,6 +8,14 @@
 // CI verifies this header is in sync (`python tools/sync_version.py --check`).
 `include "fcapz_version.vh"
 
+// Per-bitstream id. The included header defines FCAPZ_BUILD_ID.
+// rtl/fcapz_build_id.vh is 0. tools/gen_fcapz_build_id.py writes a
+// per-bitstream copy; put that directory ahead of rtl/ on the include path.
+`include "fcapz_build_id.vh"
+`ifndef FCAPZ_BUILD_ID
+  `define FCAPZ_BUILD_ID 32'h0000_0000
+`endif
+
 // ELA-style capture core with optional advanced features.
 //
 // Parameters:
@@ -47,10 +55,18 @@ module fcapz_ela #(
     parameter DUAL_COMPARE = 1,     // 0=A-only trigger compare, 1=enable comparator B
     parameter USER1_DATA_EN = 1,    // 0=disable slow USER1 DATA window readback
     parameter RLE_W = 0,            // 0=no run-length capture, 1..16=run-count width
-    parameter WIDE_TRIG = 0         // 0=trigger A value/mask are the low 32 bits only
+    parameter WIDE_TRIG = 0,        // 0=trigger A value/mask are the low 32 bits only
                                     // (upper bits masked to 0); 1=make comparator A
                                     // programmable across the full SAMPLE_W via the
                                     // WIDE_SEL/WIDE_DATA indexed-word window.
+    parameter READBACK_RAM = 1,     // 1=keep the readback-only upper bits of the
+                                    // value/mask registers (SAMPLE_W < 32) in a small
+                                    // inferred RAM (with the sequencer); 0=in flops.
+                                    // Use 0 on families without async-read LUT RAM
+                                    // (iCE40, Efinix).
+    // Readable at ADDR_BUILD_ID. Comes from the included fcapz_build_id.vh
+    // unless the instantiation overrides it.
+    parameter BUILD_ID = `FCAPZ_BUILD_ID
 ) (
     input  wire                              sample_clk,
     input  wire                              sample_rst,
@@ -135,7 +151,9 @@ module fcapz_ela #(
     // comparator A's value/mask beyond the low 32 bits: write WIDE_SEL to pick
     // {word index, value-or-mask}, then WIDE_DATA to load that 32-bit word.
     localparam ADDR_WIDE_SEL    = 16'h00E4;  // RW: [0]=mask(1)/value(0), [7:4]=word
-    localparam ADDR_WIDE_DATA   = 16'h00F0;  // WO: 32-bit word -> selected slot
+    // Reads report the probe layout ID. Writes program the selected wide word.
+    localparam ADDR_BUILD_ID    = 16'h00F0;
+    localparam ADDR_WIDE_DATA   = 16'h00F0;
     // RW (USER1_DATA_EN): word offset added to every DATA / timestamp window
     // read, so a host can page through windows the 16-bit address cannot reach.
     localparam ADDR_DATA_OFFSET = 16'h00F4;
@@ -149,6 +167,11 @@ module fcapz_ela #(
     // after the trigger commit (0 = entries only).  Taken on arm.
     localparam ADDR_RLE_POST_CLKS = 16'h0090;  // RW
 
+    // Continuous (segment ring) capture, segmented builds only.
+    localparam ADDR_STREAM_CTRL    = 16'h0094;  // RW: [0] ring, [1] raw blocks, [5:4] STREAM_DATA index
+    localparam ADDR_STREAM_RELEASE = 16'h0098;  // RW: {session[7:0], release-through seq[23:0]}
+    localparam ADDR_STREAM_DATA    = 16'h009C;  // RO: field STREAM_CTRL[5:4] selects
+    localparam ADDR_STREAM_STATUS  = 16'h00FC;  // RO: stream flags
     localparam ADDR_DATA_BASE   = 16'h0100;
     localparam [1:0] DEFAULT_TRIG_EXT_MODE = DEFAULT_TRIG_EXT[1:0];
 
@@ -219,6 +242,14 @@ module fcapz_ela #(
     localparam HAS_STOR_QUAL = (STOR_QUAL != 0);
     // Wide programmable comparator A only makes sense above 32 bits.
     localparam HAS_WIDE_TRIG = (WIDE_TRIG != 0) && (SAMPLE_W > 32);
+    // Reset value of an active comparator mask: ones on the bits the host
+    // can program (the low 32, or every bit of comparator A with WIDE_TRIG),
+    // zero above, as every ARM loads them.  The bits above 32 are then
+    // constant, so synthesis trims those comparators to 32 bits.
+    localparam [SAMPLE_W-1:0] NARROW_MASK_ONES =
+        {SAMPLE_W{1'b1}} >> ((SAMPLE_W > 32) ? (SAMPLE_W - 32) : 0);
+    localparam [SAMPLE_W-1:0] TRIG_MASK_ONES =
+        HAS_WIDE_TRIG ? {SAMPLE_W{1'b1}} : NARROW_MASK_ONES;
     localparam HAS_DECIM = (DECIM_EN != 0);
     localparam HAS_EXT_TRIG = (EXT_TRIG_EN != 0);
     localparam HAS_SEGMENTS = (NUM_SEGMENTS > 1);
@@ -287,7 +318,8 @@ module fcapz_ela #(
         32'h0008_0000 |  // bit19: timestamp window base decoded at full width
         (HAS_USER1_DATA ? 32'h0010_0000 : 32'h0000_0000) |  // bit20: DATA_OFFSET
         32'h0020_0000 |  // bit21: CAPTURE_GEN
-        32'h0040_0000;   // bit22: SQ_MODE is compare mode + 1
+        32'h0040_0000 |  // bit22: SQ_MODE is compare mode + 1
+        (HAS_SEGMENTS ? 32'h0080_0000 : 32'h0000_0000);  // bit23: segment ring (STREAM_*)
 
     // ---- Compare mode encoding -----------------------------------------------
     // CMP_MODE[3:0]: 0=EQ 1=NEQ 2=LT 3=GT 4=LEQ 5=GEQ 6=RISING 7=FALLING 8=CHANGED
@@ -409,14 +441,17 @@ module fcapz_ela #(
     // the settings (cfg_stage_en); sync3 ^ sync4 then pulses with them in place.
     reg arm_toggle_sync1, arm_toggle_sync2, arm_toggle_sync3, arm_toggle_sync4;
     reg reset_toggle_sync1, reset_toggle_sync2, reset_toggle_sync3, reset_toggle_sync4;
+    reg reset_toggle_sync5;  // reset taken, incl. its startup arm (STATUS[4])
 
     // Settings snapshot on ARM / RESET (*_hold, jtag_clk) and its sample_clk
-    // copy (*_stage), narrowed to the bits used on the sample side.
+    // copy (*_stage), narrowed to the bits used on the sample side.  The
+    // wide trigger, qualification and sequencer settings have no *_stage:
+    // only the arm latch reads them, straight from *_hold (see cdc_cfg).
     reg [LEN_W-1:0]    pretrig_len_hold,  pretrig_len_stage;
     reg [LEN_W-1:0]    posttrig_len_hold, posttrig_len_stage;
     reg [1:0]          trig_mode_hold,    trig_mode_stage;
-    reg [SAMPLE_W-1:0] trig_value_hold,   trig_value_stage;
-    reg [SAMPLE_W-1:0] trig_mask_hold,    trig_mask_stage;
+    reg [SAMPLE_W-1:0] trig_value_hold;
+    reg [SAMPLE_W-1:0] trig_mask_hold;
     reg [7:0]          chan_sel_hold,     chan_sel_stage;
     reg [7:0]          probe_sel_hold,   probe_sel_stage;
     reg [23:0]         decim_hold,       decim_stage;
@@ -430,18 +465,13 @@ module fcapz_ela #(
     // SQ_MODE 0 turns qualification off; 1..9 select compare mode 0..8
     // (EQ..CHANGED).  Other values turn it off too.
     wire sq_mode_on = HAS_STOR_QUAL && (sq_mode_stage != 4'd0) && (sq_mode_stage <= 4'd9);
-    reg [SAMPLE_W-1:0] sq_value_hold, sq_value_stage;
-    reg [SAMPLE_W-1:0] sq_mask_hold, sq_mask_stage;
+    reg [SAMPLE_W-1:0] sq_value_hold;
+    reg [SAMPLE_W-1:0] sq_mask_hold;
     reg [31:0]         seq_cfg_hold     [0:TRIG_STAGES-1];
-    reg [31:0]         seq_cfg_stage     [0:TRIG_STAGES-1];
     reg [SAMPLE_W-1:0] seq_value_a_hold [0:TRIG_STAGES-1];
-    reg [SAMPLE_W-1:0] seq_value_a_stage [0:TRIG_STAGES-1];
     reg [SAMPLE_W-1:0] seq_mask_a_hold  [0:TRIG_STAGES-1];
-    reg [SAMPLE_W-1:0] seq_mask_a_stage  [0:TRIG_STAGES-1];
     reg [SAMPLE_W-1:0] seq_value_b_hold [0:TRIG_STAGES-1];
-    reg [SAMPLE_W-1:0] seq_value_b_stage [0:TRIG_STAGES-1];
     reg [SAMPLE_W-1:0] seq_mask_b_hold  [0:TRIG_STAGES-1];
-    reg [SAMPLE_W-1:0] seq_mask_b_stage  [0:TRIG_STAGES-1];
 
     // ---- Channel mux (sample_clk domain) -----------------------------------
     reg [7:0] chan_sel;   // active channel, latched on arm
@@ -585,6 +615,59 @@ module fcapz_ela #(
     reg [PTR_W-1:0]    rb_seg_start_ptr_jtag [0:NUM_SEGMENTS-1];
     reg [LEN_W-1:0]    rb_seg_len_jtag [0:NUM_SEGMENTS-1];
     reg                rb_done_jtag;
+
+    // ---- Continuous capture: segment ring ----------------------------------
+    // With STREAM_CTRL[0] set at ARM, a segmented capture does not stop after
+    // its last segment: it wraps to segment 0 and keeps going, one window per
+    // segment, as long as the host has released the segment it would reuse.
+    // stream_w counts completed segments and stream_r the segments the host
+    // has released, both modulo 2^24; segment stream_w mod NUM_SEGMENTS is
+    // the one being captured.  With stream_w - stream_r == NUM_SEGMENTS every
+    // segment holds an unread window, and the ELA waits (stream_hold) with
+    // all RAM writes stopped, counting what it loses in stream_lost.
+    //
+    // STREAM_CTRL[1] (raw blocks) makes every eligible stored sample a
+    // trigger, so with PRETRIG = 0 and POSTTRIG = segment depth - 1 the
+    // segments hold consecutive samples.
+    reg [5:0]  jtag_stream_ctrl;
+    reg [1:0]  stream_cfg_hold, stream_cfg_stage;
+    reg        stream_on, stream_raw;        // latched on arm
+    reg [23:0] stream_w, stream_r;
+    reg [23:0] stream_w_d1, stream_w_pub;    // stream_w once its writes have landed
+    reg [7:0]  stream_session;               // advances on every arm / soft reset
+    reg [31:0] stream_lost;                  // raw: samples, ring: cycles (saturating)
+    reg        stream_bank_gap;              // the current segment starts after a wait
+    reg [NUM_SEGMENTS-1:0] stream_seg_gap;
+    // Release mailbox, jtag_clk -> sample_clk: the payload is held until the
+    // sample side has taken it and its acknowledgement is back.
+    reg [31:0] jtag_rel_payload;
+    reg        jtag_rel_req, jtag_rel_ack_sync1, jtag_rel_ack_sync2;
+    reg        rel_req_sync1, rel_req_sync2, rel_req_sync3, rel_ack_sample;
+    reg        stream_rel_err;               // a release was refused since arm
+    // stream_w - stream_r stays in 0..NUM_SEGMENTS: both clear together,
+    // stream_w advances only while stream_hold is clear, and a release
+    // takes back at most stream_owned.  Its low SEG_IDX_W + 1 bits are
+    // therefore exact, and keep a 24-bit subtract out of the capture
+    // enables (stream_hold).
+    localparam STREAM_OWNED_W = SEG_IDX_W + 1;
+    wire [STREAM_OWNED_W-1:0] stream_owned =
+        stream_w[STREAM_OWNED_W-1:0] - stream_r[STREAM_OWNED_W-1:0];
+    wire stream_hold = HAS_SEGMENTS && stream_on && armed && !done &&
+                       (stream_owned >= NUM_SEGMENTS);
+    // Published copies (completed-capture snapshot, then jtag_clk).
+    reg [23:0] rb_stream_w_sample, rb_stream_r_sample, rb_stream_w_jtag, rb_stream_r_jtag;
+    reg [7:0]  rb_stream_session_sample, rb_stream_session_jtag;
+    reg [31:0] rb_stream_lost_sample, rb_stream_lost_jtag;
+    reg [3:0]  rb_stream_flags_sample, rb_stream_flags_jtag;  // {rel_err, hold, raw, on}
+    reg [NUM_SEGMENTS-1:0] rb_stream_gap_sample, rb_stream_gap_jtag;
+    // The published stream state was taken after the latest ARM / reset
+    // reached sample_clk (STREAM_STATUS[6]), so its session is that arm's.
+    reg        rb_stream_cur_jtag;
+    // Set on the clock edge that changes stream_w_pub, stream_r,
+    // stream_session or stream_lost, so it is high exactly while one of them
+    // differs from its value a clock earlier (no 88-bit copy to compare).
+    reg        stream_ev_q;
+    reg [3:0]  stream_flags_d;
 
     // ---- Sample buffer (dual-port RAM) -------------------------------------
     localparam TS_DATA_W = (TIMESTAMP_W > 0) ? TIMESTAMP_W : 1;
@@ -771,7 +854,10 @@ module fcapz_ela #(
 
     // Simple trigger: uses stage-0 comparators (backward compatible)
     wire simple_hit_a_raw, simple_hit_b_raw;
-    trig_compare #(.W(SAMPLE_W), .REL_COMPARE(REL_COMPARE)) u_simple_a (
+    // BOTH_MODE: TRIG_MODE 3 maps comparator A to mode 9 (EQ or CHANGED).
+    // Only this comparator has it; a sequencer stage written with mode 9
+    // never fires.
+    trig_compare #(.W(SAMPLE_W), .REL_COMPARE(REL_COMPARE), .BOTH_MODE(1)) u_simple_a (
         .probe(active_probe), .probe_prev(probe_prev),
         .value(trig_value), .mask(trig_mask),
         .mode(trig_cmp_mode_a), .hit(simple_hit_a_raw)
@@ -886,13 +972,13 @@ module fcapz_ela #(
                        !seq_is_final[seq_state] && seq_count_reached;
 
     // Phase 2: combine with external trigger
-    reg trigger_hit;
+    reg trigger_hit_cfg;
     always @(*) begin
         case (ext_trig_mode)
-            2'd0: trigger_hit = internal_trigger_hit;                          // disabled
-            2'd1: trigger_hit = internal_trigger_hit | trig_in_aligned;        // OR
-            2'd2: trigger_hit = internal_trigger_hit & trig_in_aligned;        // AND
-            default: trigger_hit = internal_trigger_hit;
+            2'd0: trigger_hit_cfg = internal_trigger_hit;                          // disabled
+            2'd1: trigger_hit_cfg = internal_trigger_hit | trig_in_aligned;        // OR
+            2'd2: trigger_hit_cfg = internal_trigger_hit & trig_in_aligned;        // AND
+            default: trigger_hit_cfg = internal_trigger_hit;
         endcase
     end
 
@@ -938,13 +1024,17 @@ module fcapz_ela #(
     end
 
     // Phase 1: combined store enable (storage qualification AND decimation)
-    wire store_enable_base = store_sample & decim_tick & !sel_flush_active;
+    wire store_eligible = store_sample & decim_tick & !sel_flush_active;
+    wire store_enable_base = store_eligible & !stream_hold;
     // Run-length capture: the sample the RAM would store, and whether it
     // only extends the newest entry instead of opening a new one.
     wire [SAMPLE_W-1:0] rle_sample = (PROBE_PIPE >= 1) ? probe_prev : active_probe;
     wire rle_repeat = rle_active && rle_open && (rle_sample == rle_value) &&
                       (rle_count != {RLE_DATA_W{1'b1}});
     wire store_enable = store_enable_base & !rle_repeat;
+    // Raw blocks: every eligible stored sample is a trigger, so a window
+    // starts on a sample the decimator keeps.
+    wire trigger_hit = (HAS_SEGMENTS && stream_on && stream_raw) ? store_enable : trigger_hit_cfg;
 
     // ---- JTAG-domain register writes ---------------------------------------
     wire jtag_rd_data_window = HAS_USER1_DATA && (
@@ -1116,21 +1206,27 @@ module fcapz_ela #(
                         burst_start     <= ~burst_start;
                     end
                     default: begin
-                        // Sequencer stage registers (5 regs x 4 bytes per stage)
-                        if (HAS_SEQUENCER &&
-                            jtag_addr >= ADDR_SEQ_BASE &&
-                            jtag_addr < ADDR_SEQ_BASE + TRIG_STAGES * SEQ_STRIDE) begin
-                            s = (jtag_addr - ADDR_SEQ_BASE) / SEQ_STRIDE;
-                            case ((jtag_addr - ADDR_SEQ_BASE) % SEQ_STRIDE)
-                                0:  jtag_seq_cfg[s]     <= HAS_DUAL_COMPARE
-                                                           ? jtag_wdata
-                                                           : (jtag_wdata & ~32'h0000_03F0);
-                                4:  jtag_seq_value_a[s] <= jtag_wdata;
-                                8:  jtag_seq_mask_a[s]  <= jtag_wdata;
-                                12: if (HAS_DUAL_COMPARE) jtag_seq_value_b[s] <= jtag_wdata;
-                                16: if (HAS_DUAL_COMPARE) jtag_seq_mask_b[s]  <= jtag_wdata;
-                                default: ;
-                            endcase
+                        // Sequencer stage registers (5 regs x 4 bytes per
+                        // stage), decoded against constant addresses: a
+                        // runtime / and % by the 20-byte stride synthesizes
+                        // to a divider and costs about a thousand LUTs.
+                        if (HAS_SEQUENCER) begin
+                            for (s = 0; s < TRIG_STAGES; s = s + 1) begin
+                                if (jtag_addr == ADDR_SEQ_BASE + s * SEQ_STRIDE)
+                                    jtag_seq_cfg[s] <= HAS_DUAL_COMPARE
+                                                       ? jtag_wdata
+                                                       : (jtag_wdata & ~32'h0000_03F0);
+                                if (jtag_addr == ADDR_SEQ_BASE + s * SEQ_STRIDE + 4)
+                                    jtag_seq_value_a[s] <= jtag_wdata;
+                                if (jtag_addr == ADDR_SEQ_BASE + s * SEQ_STRIDE + 8)
+                                    jtag_seq_mask_a[s] <= jtag_wdata;
+                                if (HAS_DUAL_COMPARE &&
+                                    jtag_addr == ADDR_SEQ_BASE + s * SEQ_STRIDE + 12)
+                                    jtag_seq_value_b[s] <= jtag_wdata;
+                                if (HAS_DUAL_COMPARE &&
+                                    jtag_addr == ADDR_SEQ_BASE + s * SEQ_STRIDE + 16)
+                                    jtag_seq_mask_b[s] <= jtag_wdata;
+                            end
                         end
                     end
                 endcase
@@ -1141,8 +1237,17 @@ module fcapz_ela #(
 
     // ---- CDC: completed-capture metadata snapshot -------------------------
     wire rb_meta_sample_busy = rb_meta_toggle_sample ^ rb_meta_ack_sync2;
+    // seg_count wraps to 0 on the last segment, so an arm or soft reset after
+    // a finished segmented capture doesn't change it; done falling does.
+    wire [3:0] stream_flags = {stream_rel_err, stream_hold, stream_raw, stream_on};
+    // The ring publishes its counters with the segment descriptors, so a
+    // window the host sees counted always has its descriptor in place.
+    wire stream_event_sample = HAS_SEGMENTS &&
+        (stream_ev_q || (stream_flags != stream_flags_d));
     wire rb_meta_event_sample = (done && !rb_done_d) ||
-                                (HAS_SEGMENTS && (seg_count != rb_seg_count_d));
+                                (HAS_SEGMENTS && (seg_count != rb_seg_count_d)) ||
+                                (HAS_SEGMENTS && !done && rb_done_d) ||
+                                stream_event_sample;
 
     always @(posedge sample_clk or posedge sample_rst) begin
         if (sample_rst) begin
@@ -1156,6 +1261,13 @@ module fcapz_ela #(
             rb_gen_sample <= 2'b00;
             rb_capture_len_sample <= {LEN_W{1'b0}};
             rb_start_ptr_sample <= {PTR_W{1'b0}};
+            stream_flags_d   <= 4'd0;
+            rb_stream_w_sample       <= 24'd0;
+            rb_stream_r_sample       <= 24'd0;
+            rb_stream_session_sample <= 8'd0;
+            rb_stream_lost_sample    <= 32'd0;
+            rb_stream_flags_sample   <= 4'd0;
+            rb_stream_gap_sample     <= {NUM_SEGMENTS{1'b0}};
             for (rb_sample_i = 0; rb_sample_i < NUM_SEGMENTS; rb_sample_i = rb_sample_i + 1) begin
                 rb_seg_start_ptr_sample[rb_sample_i] <= {PTR_W{1'b0}};
                 rb_seg_len_sample[rb_sample_i]       <= {LEN_W{1'b0}};
@@ -1163,6 +1275,7 @@ module fcapz_ela #(
         end else begin
             rb_done_d <= done;
             rb_seg_count_d <= seg_count;
+            stream_flags_d   <= stream_flags;
             rb_meta_ack_sync1 <= rb_meta_ack_toggle_jtag;
             rb_meta_ack_sync2 <= rb_meta_ack_sync1;
 
@@ -1177,6 +1290,12 @@ module fcapz_ela #(
                 rb_gen_sample <= {arm_toggle_sync4, reset_toggle_sync4};
                 rb_capture_len_sample <= capture_len;
                 rb_start_ptr_sample <= start_ptr;
+                rb_stream_w_sample       <= stream_w_pub;
+                rb_stream_r_sample       <= stream_r;
+                rb_stream_session_sample <= stream_session;
+                rb_stream_lost_sample    <= stream_lost;
+                rb_stream_flags_sample   <= stream_flags;
+                rb_stream_gap_sample     <= stream_seg_gap;
                 for (rb_sample_i = 0; rb_sample_i < NUM_SEGMENTS; rb_sample_i = rb_sample_i + 1) begin
                     rb_seg_start_ptr_sample[rb_sample_i] <= seg_start_ptr[rb_sample_i];
                     // Without a clock limit every segment reads the
@@ -1200,6 +1319,13 @@ module fcapz_ela #(
             rb_capture_len_jtag <= {LEN_W{1'b0}};
             rb_start_ptr_jtag <= {PTR_W{1'b0}};
             rb_done_jtag <= 1'b0;
+            rb_stream_w_jtag       <= 24'd0;
+            rb_stream_r_jtag       <= 24'd0;
+            rb_stream_session_jtag <= 8'd0;
+            rb_stream_lost_jtag    <= 32'd0;
+            rb_stream_flags_jtag   <= 4'd0;
+            rb_stream_gap_jtag     <= {NUM_SEGMENTS{1'b0}};
+            rb_stream_cur_jtag     <= 1'b0;
             for (rb_jtag_i = 0; rb_jtag_i < NUM_SEGMENTS; rb_jtag_i = rb_jtag_i + 1) begin
                 rb_seg_start_ptr_jtag[rb_jtag_i] <= {PTR_W{1'b0}};
                 rb_seg_len_jtag[rb_jtag_i]       <= {LEN_W{1'b0}};
@@ -1213,6 +1339,12 @@ module fcapz_ela #(
             if (rb_meta_toggle_sync2 ^ rb_meta_toggle_sync3) begin
                 rb_capture_len_jtag <= rb_capture_len_sample;
                 rb_start_ptr_jtag <= rb_start_ptr_sample;
+                rb_stream_w_jtag       <= rb_stream_w_sample;
+                rb_stream_r_jtag       <= rb_stream_r_sample;
+                rb_stream_session_jtag <= rb_stream_session_sample;
+                rb_stream_lost_jtag    <= rb_stream_lost_sample;
+                rb_stream_flags_jtag   <= rb_stream_flags_sample;
+                rb_stream_gap_jtag     <= rb_stream_gap_sample;
                 for (rb_jtag_i = 0; rb_jtag_i < NUM_SEGMENTS; rb_jtag_i = rb_jtag_i + 1) begin
                     rb_seg_start_ptr_jtag[rb_jtag_i] <= rb_seg_start_ptr_sample[rb_jtag_i];
                     rb_seg_len_jtag[rb_jtag_i]       <= rb_seg_len_sample[rb_jtag_i];
@@ -1224,9 +1356,12 @@ module fcapz_ela #(
                 // far longer than the toggle synchronizer.
                 rb_done_jtag <= rb_done_sample &&
                                 (rb_gen_sample == {arm_toggle_jtag, reset_toggle_jtag});
+                rb_stream_cur_jtag <= (rb_gen_sample == {arm_toggle_jtag, reset_toggle_jtag});
             end
-            if (jtag_wr_en && jtag_addr == ADDR_CTRL && (jtag_wdata[0] || jtag_wdata[1]))
+            if (jtag_wr_en && jtag_addr == ADDR_CTRL && (jtag_wdata[0] || jtag_wdata[1])) begin
                 rb_done_jtag <= 1'b0;
+                rb_stream_cur_jtag <= 1'b0;
+            end
         end
     end
 
@@ -1237,6 +1372,7 @@ module fcapz_ela #(
             arm_toggle_sync3   <= 1'b0; arm_toggle_sync4   <= 1'b0;
             reset_toggle_sync1 <= 1'b0; reset_toggle_sync2 <= 1'b0;
             reset_toggle_sync3 <= 1'b0; reset_toggle_sync4 <= 1'b0;
+            reset_toggle_sync5 <= 1'b0;
             startup_arm_pending <= (STARTUP_ARM != 0);
         end else begin
             arm_toggle_sync1   <= arm_toggle_jtag;
@@ -1247,12 +1383,51 @@ module fcapz_ela #(
             reset_toggle_sync2 <= reset_toggle_sync1;
             reset_toggle_sync3 <= reset_toggle_sync2;
             reset_toggle_sync4 <= reset_toggle_sync3;
+            reset_toggle_sync5 <= reset_toggle_sync4;
             if (reset_pulse)
                 startup_arm_pending <= startup_arm_stage;
             else if (startup_arm_pulse)
                 startup_arm_pending <= 1'b0;
         end
     end
+
+    // ---- CDC: ARM / RESET in flight (STATUS[4]) ---------------------------
+    // Set from a CTRL write with ARM or RESET until the sample side has taken
+    // the toggle and that has come back to jtag_clk: sync4 for ARM, whose
+    // latch takes *_hold on that edge, and sync5 for RESET, whose startup arm
+    // (startup_arm_pending) takes it one edge later.  The *_hold
+    // snapshot must not change before then, since the arm latch reads it
+    // (see cdc_cfg), so a host waits for this bit to clear before writing
+    // the next ARM or RESET.  It stays set while sample_clk is stopped.
+    // startup_arm_pending is added because a startup arm also reads *_hold:
+    // after a reset of the sample side (with or without JTAG), STATUS[4]
+    // stays set until that arm has happened.
+    reg arm_ack_sync1, arm_ack_sync2, reset_ack_sync1, reset_ack_sync2;
+    // The startup_pend pair starts where startup_arm_pending starts, so the
+    // bit is set from the first jtag_clk after reset, not two edges later.
+    reg startup_pend_sync1, startup_pend_sync2;
+    initial begin
+        startup_pend_sync1 = (STARTUP_ARM != 0);
+        startup_pend_sync2 = (STARTUP_ARM != 0);
+    end
+    always @(posedge jtag_clk or posedge jtag_rst) begin
+        if (jtag_rst) begin
+            arm_ack_sync1   <= 1'b0; arm_ack_sync2   <= 1'b0;
+            reset_ack_sync1 <= 1'b0; reset_ack_sync2 <= 1'b0;
+            startup_pend_sync1 <= (STARTUP_ARM != 0);
+            startup_pend_sync2 <= (STARTUP_ARM != 0);
+        end else begin
+            arm_ack_sync1   <= arm_toggle_sync4;
+            arm_ack_sync2   <= arm_ack_sync1;
+            reset_ack_sync1 <= reset_toggle_sync5;
+            reset_ack_sync2 <= reset_ack_sync1;
+            startup_pend_sync1 <= startup_arm_pending;
+            startup_pend_sync2 <= startup_pend_sync1;
+        end
+    end
+    wire ctrl_cmd_busy = (arm_toggle_jtag ^ arm_ack_sync2) |
+                         (reset_toggle_jtag ^ reset_ack_sync2) |
+                         startup_pend_sync2;
 
     // ---- CDC: config registers ---------------------------------------------
     // A CTRL write that arms or soft-resets snapshots the settings into
@@ -1318,27 +1493,34 @@ module fcapz_ela #(
                 end else begin
                     seq_cfg_hold[hi]     <= 32'h0;
                     seq_value_a_hold[hi] <= {SAMPLE_W{1'b0}};
-                    seq_mask_a_hold[hi]  <= {SAMPLE_W{1'b1}};
+                    seq_mask_a_hold[hi]  <= NARROW_MASK_ONES;
                 end
                 if (HAS_SEQUENCER && HAS_DUAL_COMPARE) begin
                     seq_value_b_hold[hi] <= jtag_seq_value_b_w[hi];
                     seq_mask_b_hold[hi]  <= jtag_seq_mask_b_w[hi];
                 end else begin
                     seq_value_b_hold[hi] <= {SAMPLE_W{1'b0}};
-                    seq_mask_b_hold[hi]  <= {SAMPLE_W{1'b1}};
+                    seq_mask_b_hold[hi]  <= NARROW_MASK_ONES;
                 end
             end
         end
     end
 
+    // The wide settings (trigger, qualification and sequencer values, masks
+    // and stage configs) skip *_stage: only the arm latch reads them, on the
+    // arm pulse one clock after cfg_stage_en, and *_hold has not changed
+    // since the CTRL write that sent the arm toggle (a host does not write
+    // the next ARM or RESET while STATUS[4] is set), so the latch takes them
+    // straight from *_hold.  A startup arm after a full reset reads the
+    // reset values, like *_stage held; after a reset of sample_rst alone it
+    // reads the last snapshot, where *_stage held its reset values.
+    // jtag_rst must not assert without sample_rst (every wrapper derives it
+    // from sample_rst): it clears *_hold under an arm already on its way.
     always @(posedge sample_clk or posedge sample_rst) begin : cdc_cfg
-        integer si;  // block-local: a shared one gets a driver per block
         if (sample_rst) begin
             pretrig_len_stage  <= 0;
             posttrig_len_stage <= 0;
             trig_mode_stage    <= 0;
-            trig_value_stage   <= 0;
-            trig_mask_stage    <= 0;
             chan_sel_stage     <= 0;
             probe_sel_stage   <= 0;
             decim_stage       <= 0;
@@ -1349,21 +1531,10 @@ module fcapz_ela #(
             rle_en_stage      <= 0;
             rle_post_clks_stage <= 0;
             sq_mode_stage     <= 0;
-            sq_value_stage    <= 0;
-            sq_mask_stage     <= 0;
-            for (si = 0; si < TRIG_STAGES; si = si + 1) begin
-                seq_cfg_stage[si]     <= 32'h0;
-                seq_value_a_stage[si] <= {SAMPLE_W{1'b0}};
-                seq_mask_a_stage[si]  <= {SAMPLE_W{1'b0}};
-                seq_value_b_stage[si] <= {SAMPLE_W{1'b0}};
-                seq_mask_b_stage[si]  <= {SAMPLE_W{1'b0}};
-            end
         end else if (cfg_stage_en) begin
             pretrig_len_stage <= pretrig_len_hold;
             posttrig_len_stage <= posttrig_len_hold;
             trig_mode_stage <= trig_mode_hold;
-            trig_value_stage <= trig_value_hold;
-            trig_mask_stage <= trig_mask_hold;
             chan_sel_stage <= chan_sel_hold;
             probe_sel_stage <= probe_sel_hold;
             decim_stage <= decim_hold;
@@ -1374,14 +1545,96 @@ module fcapz_ela #(
             rle_en_stage <= rle_en_hold;
             rle_post_clks_stage <= rle_post_clks_hold;
             sq_mode_stage <= sq_mode_hold;
-            sq_value_stage <= sq_value_hold;
-            sq_mask_stage <= sq_mask_hold;
-            for (si = 0; si < TRIG_STAGES; si = si + 1) begin
-                seq_cfg_stage[si] <= seq_cfg_hold[si];
-                seq_value_a_stage[si] <= seq_value_a_hold[si];
-                seq_mask_a_stage[si] <= seq_mask_a_hold[si];
-                seq_value_b_stage[si] <= seq_value_b_hold[si];
-                seq_mask_b_stage[si] <= seq_mask_b_hold[si];
+        end
+    end
+
+    // ---- Continuous capture: settings and release mailbox -----------------
+    // STREAM_CTRL is staged with the other settings on ARM.
+    always @(posedge jtag_clk or posedge jtag_rst) begin
+        if (jtag_rst) begin
+            jtag_stream_ctrl   <= 6'h0;
+            stream_cfg_hold    <= 2'b00;
+            jtag_rel_payload   <= 32'h0;
+            jtag_rel_req       <= 1'b0;
+            jtag_rel_ack_sync1 <= 1'b0;
+            jtag_rel_ack_sync2 <= 1'b0;
+        end else begin
+            jtag_rel_ack_sync1 <= rel_ack_sample;
+            jtag_rel_ack_sync2 <= jtag_rel_ack_sync1;
+            if (HAS_SEGMENTS && jtag_wr_en && jtag_addr == ADDR_STREAM_CTRL)
+                jtag_stream_ctrl <= jtag_wdata[5:0];
+            // A release written while the previous one is in flight is
+            // dropped: the host waits for STREAM_STATUS[0] to clear.
+            if (HAS_SEGMENTS && jtag_wr_en && jtag_addr == ADDR_STREAM_RELEASE &&
+                (jtag_rel_req == jtag_rel_ack_sync2)) begin
+                jtag_rel_payload <= jtag_wdata;
+                jtag_rel_req     <= ~jtag_rel_req;
+            end
+            if (cfg_snapshot)
+                stream_cfg_hold <= HAS_SEGMENTS ? jtag_stream_ctrl[1:0] : 2'b00;
+        end
+    end
+
+    // A release names the session it belongs to and the sequence number of
+    // the last window the host has read.  It is taken only for the running
+    // session and only up to the windows completed so far; a repeat is
+    // harmless.
+    wire [23:0] rel_seq      = jtag_rel_payload[23:0];
+    wire [23:0] rel_advance  = rel_seq - stream_r;
+    wire        rel_strobe   = rel_req_sync2 ^ rel_req_sync3;
+    wire        rel_ok       = stream_on && (jtag_rel_payload[31:24] == stream_session) &&
+                               (rel_advance <= stream_owned);
+    wire        stream_lost_inc = stream_hold && stream_lost != 32'hFFFF_FFFF &&
+                                  (!stream_raw || store_eligible);
+
+    always @(posedge sample_clk or posedge sample_rst) begin
+        if (sample_rst) begin
+            stream_cfg_stage <= 2'b00;
+            stream_r         <= 24'd0;
+            stream_w_d1      <= 24'd0;
+            stream_w_pub     <= 24'd0;
+            stream_session   <= 8'd0;
+            stream_lost      <= 32'd0;
+            stream_rel_err   <= 1'b0;
+            rel_req_sync1    <= 1'b0;
+            rel_req_sync2    <= 1'b0;
+            rel_req_sync3    <= 1'b0;
+            rel_ack_sample   <= 1'b0;
+            stream_ev_q      <= 1'b0;
+        end else begin
+            if (cfg_stage_en)
+                stream_cfg_stage <= stream_cfg_hold;
+            // An ARM / reset always moves stream_session; otherwise each
+            // term is exactly the condition under which its register below
+            // takes a new value.
+            stream_ev_q <= any_arm_pulse || reset_pulse ||
+                           (stream_w_d1 != stream_w_pub) || stream_lost_inc ||
+                           (rel_strobe && rel_ok && rel_advance != 24'd0);
+            rel_req_sync1 <= jtag_rel_req;
+            rel_req_sync2 <= rel_req_sync1;
+            rel_req_sync3 <= rel_req_sync2;
+            // Published two clocks late: the last write of a completed
+            // window (queued with INPUT_PIPE) has landed by then.
+            stream_w_d1  <= stream_w;
+            stream_w_pub <= stream_w_d1;
+            if (stream_lost_inc)
+                stream_lost <= stream_lost + 32'd1;
+            if (rel_strobe) begin
+                // The payload is stable: jtag_clk holds it until this
+                // acknowledgement returns.
+                rel_ack_sample <= rel_req_sync2;
+                if (rel_ok)
+                    stream_r <= rel_seq;
+                else
+                    stream_rel_err <= 1'b1;
+            end
+            if (any_arm_pulse || reset_pulse) begin
+                stream_r       <= 24'd0;
+                stream_w_d1    <= 24'd0;
+                stream_w_pub   <= 24'd0;
+                stream_lost    <= 32'd0;
+                stream_rel_err <= 1'b0;
+                stream_session <= stream_session + 8'd1;
             end
         end
     end
@@ -1430,9 +1683,9 @@ module fcapz_ela #(
             trig_cmp_mode_b  <= 4'd0;
             trig_combine     <= 2'd0;  // A only
             trig_value       <= {SAMPLE_W{1'b0}};
-            trig_mask        <= {SAMPLE_W{1'b1}};
+            trig_mask        <= TRIG_MASK_ONES;
             trig_value_b     <= {SAMPLE_W{1'b0}};
-            trig_mask_b      <= {SAMPLE_W{1'b1}};
+            trig_mask_b      <= NARROW_MASK_ONES;
             sq_enable        <= 1'b0;
             sq_cmp_mode      <= 4'd0;
             sq_value         <= {SAMPLE_W{1'b0}};
@@ -1451,9 +1704,9 @@ module fcapz_ela #(
                 seq_mode_b[si]       <= 4'd0;
                 seq_combine[si]      <= 2'd0;
                 seq_value_a[si]      <= {SAMPLE_W{1'b0}};
-                seq_mask_a[si]       <= {SAMPLE_W{1'b1}};
+                seq_mask_a[si]       <= NARROW_MASK_ONES;
                 seq_value_b[si]      <= {SAMPLE_W{1'b0}};
-                seq_mask_b[si]       <= {SAMPLE_W{1'b1}};
+                seq_mask_b[si]       <= NARROW_MASK_ONES;
                 seq_count_target[si] <= 16'h0;
                 seq_next_state[si]   <= {SEQ_STATE_W{1'b0}};
                 seq_is_final[si]     <= 1'b0;
@@ -1461,22 +1714,25 @@ module fcapz_ela #(
         end else if (any_arm_pulse) begin
             pretrig_len      <= pretrig_len_stage;
             posttrig_len     <= posttrig_len_stage;
-            trig_value       <= trig_value_stage;
-            trig_mask        <= trig_mask_stage;
+            trig_value       <= trig_value_hold;
+            trig_mask        <= trig_mask_hold;
             // Stage-0 compare modes
-            if (HAS_SEQUENCER && seq_cfg_stage[0][9:0] != 10'd0) begin
-                trig_cmp_mode_a <= seq_cfg_stage[0][3:0];
-                trig_cmp_mode_b <= HAS_DUAL_COMPARE ? seq_cfg_stage[0][7:4] : 4'd0;
-                trig_combine    <= HAS_DUAL_COMPARE ? seq_cfg_stage[0][9:8] : 2'd0;
+            if (HAS_SEQUENCER && seq_cfg_hold[0][9:0] != 10'd0) begin
+                trig_cmp_mode_a <= seq_cfg_hold[0][3:0];
+                trig_cmp_mode_b <= HAS_DUAL_COMPARE ? seq_cfg_hold[0][7:4] : 4'd0;
+                trig_combine    <= HAS_DUAL_COMPARE ? seq_cfg_hold[0][9:8] : 2'd0;
             end else begin
-                trig_cmp_mode_a <= trig_mode_stage[1] ? 4'd8 : 4'd0;
-                trig_cmp_mode_b <= (HAS_DUAL_COMPARE && trig_mode_stage == 2'b11) ? 4'd8 : 4'd0;
-                trig_combine    <= (HAS_DUAL_COMPARE && trig_mode_stage == 2'b11) ? 2'd3 : 2'd0;
+                // TRIG_MODE: 1 value_match (EQ), 2 edge_detect (CHANGED),
+                // 3 both (EQ or CHANGED, one comparator, same value/mask).
+                trig_cmp_mode_a <= (trig_mode_stage == 2'b11) ? 4'd9 :
+                                   trig_mode_stage[1] ? 4'd8 : 4'd0;
+                trig_cmp_mode_b <= 4'd0;
+                trig_combine    <= 2'd0;
             end
             trig_value_b     <= (HAS_SEQUENCER && HAS_DUAL_COMPARE)
-                                 ? seq_value_b_stage[0] : {SAMPLE_W{1'b0}};
+                                 ? seq_value_b_hold[0] : {SAMPLE_W{1'b0}};
             trig_mask_b      <= (HAS_SEQUENCER && HAS_DUAL_COMPARE)
-                                 ? seq_mask_b_stage[0] : {SAMPLE_W{1'b1}};
+                                 ? seq_mask_b_hold[0] : NARROW_MASK_ONES;
             // Channel select (clamped to valid range)
             chan_sel         <= chan_sel_next;
             // Probe mux select (clamped when enabled)
@@ -1484,8 +1740,8 @@ module fcapz_ela #(
             // Storage qualification
             sq_enable        <= sq_mode_on;
             sq_cmp_mode      <= sq_mode_on ? sq_mode_stage - 4'd1 : 4'h0;
-            sq_value         <= HAS_STOR_QUAL ? sq_value_stage : {SAMPLE_W{1'b0}};
-            sq_mask          <= HAS_STOR_QUAL ? sq_mask_stage : {SAMPLE_W{1'b0}};
+            sq_value         <= HAS_STOR_QUAL ? sq_value_hold : {SAMPLE_W{1'b0}};
+            sq_mask          <= HAS_STOR_QUAL ? sq_mask_hold : {SAMPLE_W{1'b0}};
             rle_active       <= rle_active_next;
             rle_post_clks    <= rle_post_clks_stage;
             post_clk_en      <= rle_active_next && (rle_post_clks_stage != {POST_CLK_W{1'b0}});
@@ -1498,22 +1754,22 @@ module fcapz_ela #(
             trig_delay       <= trig_delay_stage;
             // Sequencer stages
             for (si = 0; si < TRIG_STAGES; si = si + 1) begin
-                seq_mode_a[si]       <= HAS_SEQUENCER ? seq_cfg_stage[si][3:0] : 4'd0;
+                seq_mode_a[si]       <= HAS_SEQUENCER ? seq_cfg_hold[si][3:0] : 4'd0;
                 seq_mode_b[si]       <= (HAS_SEQUENCER && HAS_DUAL_COMPARE)
-                                         ? seq_cfg_stage[si][7:4] : 4'd0;
+                                         ? seq_cfg_hold[si][7:4] : 4'd0;
                 seq_combine[si]      <= (HAS_SEQUENCER && HAS_DUAL_COMPARE)
-                                         ? seq_cfg_stage[si][9:8] : 2'd0;
+                                         ? seq_cfg_hold[si][9:8] : 2'd0;
                 seq_next_state[si]   <= HAS_SEQUENCER
-                                         ? seq_cfg_stage[si][10 +: SEQ_STATE_W]
+                                         ? seq_cfg_hold[si][10 +: SEQ_STATE_W]
                                          : {SEQ_STATE_W{1'b0}};
-                seq_is_final[si]     <= HAS_SEQUENCER ? seq_cfg_stage[si][12] : 1'b0;
-                seq_count_target[si] <= HAS_SEQUENCER ? seq_cfg_stage[si][31:16] : 16'h0;
-                seq_value_a[si]      <= HAS_SEQUENCER ? seq_value_a_stage[si] : {SAMPLE_W{1'b0}};
-                seq_mask_a[si]       <= HAS_SEQUENCER ? seq_mask_a_stage[si] : {SAMPLE_W{1'b1}};
+                seq_is_final[si]     <= HAS_SEQUENCER ? seq_cfg_hold[si][12] : 1'b0;
+                seq_count_target[si] <= HAS_SEQUENCER ? seq_cfg_hold[si][31:16] : 16'h0;
+                seq_value_a[si]      <= HAS_SEQUENCER ? seq_value_a_hold[si] : {SAMPLE_W{1'b0}};
+                seq_mask_a[si]       <= HAS_SEQUENCER ? seq_mask_a_hold[si] : NARROW_MASK_ONES;
                 seq_value_b[si]      <= (HAS_SEQUENCER && HAS_DUAL_COMPARE)
-                                         ? seq_value_b_stage[si] : {SAMPLE_W{1'b0}};
+                                         ? seq_value_b_hold[si] : {SAMPLE_W{1'b0}};
                 seq_mask_b[si]       <= (HAS_SEQUENCER && HAS_DUAL_COMPARE)
-                                         ? seq_mask_b_stage[si] : {SAMPLE_W{1'b1}};
+                                         ? seq_mask_b_hold[si] : NARROW_MASK_ONES;
             end
         end
     end
@@ -1550,7 +1806,7 @@ module fcapz_ela #(
         {1'b0, pretrig_len_stage} + {1'b0, posttrig_len_stage} + {{LEN_W{1'b0}}, 1'b1};
     wire [LEN_W:0] capture_len_next =
         {1'b0, pretrig_len} + {1'b0, posttrig_len} + {{LEN_W{1'b0}}, 1'b1};
-    wire trigger_commit_now = armed && !done && !triggered && !capture_restart &&
+    wire trigger_commit_now = armed && !done && !triggered && !capture_restart && !stream_hold &&
         pretrigger_ready && trigger_holdoff_done && !sel_flush_active &&
         ((trig_delay_pending && (trig_delay_count == 16'h0)) ||
          (!trig_delay_pending && trigger_hit && (trig_delay == 16'h0)));
@@ -1685,7 +1941,8 @@ module fcapz_ela #(
             trigger_out_r <= (armed && !triggered && !capture_restart &&
                               !trig_delay_pending &&
                               pretrigger_ready && trigger_holdoff_done &&
-                              !sel_flush_active && trigger_hit) ? 1'b1 : 1'b0;
+                              !sel_flush_active && trigger_hit && !stream_hold &&
+                              !(stream_on && stream_raw)) ? 1'b1 : 1'b0;
     end
 
     // Phase 4: segment base address
@@ -1724,6 +1981,11 @@ module fcapz_ela #(
             seg_count   <= {SEG_IDX_W{1'b0}};
             all_seg_done <= 1'b0;
             segment_wrapped <= 1'b0;
+            stream_on       <= 1'b0;
+            stream_raw      <= 1'b0;
+            stream_w        <= 24'd0;
+            stream_bank_gap <= 1'b0;
+            stream_seg_gap  <= {NUM_SEGMENTS{1'b0}};
             post_clk_left <= {POST_CLK_W{1'b0}};
             post_clk_last <= 1'b0;
             for (seg_i = 0; seg_i < NUM_SEGMENTS; seg_i = seg_i + 1) begin
@@ -1750,6 +2012,11 @@ module fcapz_ela #(
                 seg_count   <= {SEG_IDX_W{1'b0}};
                 all_seg_done <= 1'b0;
                 segment_wrapped <= 1'b0;
+                stream_on       <= 1'b0;
+                stream_raw      <= 1'b0;
+                stream_w        <= 24'd0;
+                stream_bank_gap <= 1'b0;
+                stream_seg_gap  <= {NUM_SEGMENTS{1'b0}};
                 for (seg_i = 0; seg_i < NUM_SEGMENTS; seg_i = seg_i + 1) begin
                     seg_start_ptr[seg_i] <= {PTR_W{1'b0}};
                     seg_len[seg_i]       <= {LEN_W{1'b0}};
@@ -1807,6 +2074,11 @@ module fcapz_ela #(
                 seg_count   <= {SEG_IDX_W{1'b0}};
                 all_seg_done <= 1'b0;
                 segment_wrapped <= 1'b0;
+                stream_on       <= HAS_SEGMENTS && stream_cfg_stage[0] && !rle_active_next;
+                stream_raw      <= HAS_SEGMENTS && stream_cfg_stage[0] && stream_cfg_stage[1];
+                stream_w        <= 24'd0;
+                stream_bank_gap <= 1'b0;
+                stream_seg_gap  <= {NUM_SEGMENTS{1'b0}};
                 // Overflow check: use SEG_DEPTH for segmented mode
                 if (NUM_SEGMENTS > 1)
                     overflow <= (config_capture_len > SEG_DEPTH);
@@ -1860,7 +2132,10 @@ module fcapz_ela #(
                 end
             end
 
-            if (armed && !done && !capture_restart) begin
+            if (stream_hold && !capture_restart)
+                stream_bank_gap <= 1'b1;
+
+            if (armed && !done && !capture_restart && !stream_hold) begin
                 if (trig_holdoff_active) begin
                     if (trig_holdoff_count == 16'h0)
                         trig_holdoff_active <= 1'b0;
@@ -1944,7 +2219,12 @@ module fcapz_ela #(
                             seg_start_ptr[cur_segment] <= capture_start_ptr;
                             if (HAS_RLE_SEG_LEN)
                                 seg_len[cur_segment] <= capture_len_done;
-                            if (cur_segment == NUM_SEGMENTS - 1) begin
+                            if (stream_on) begin
+                                stream_w        <= stream_w + 24'd1;
+                                stream_seg_gap[cur_segment] <= stream_bank_gap;
+                            end
+                            stream_bank_gap <= 1'b0;
+                            if (cur_segment == NUM_SEGMENTS - 1 && !stream_on) begin
                                 // All segments done
                                 done      <= 1'b1;
                                 armed     <= 1'b0;
@@ -1952,8 +2232,10 @@ module fcapz_ela #(
                                 all_seg_done <= 1'b1;
                                 seg_count    <= seg_count + 1'b1;
                             end else begin
-                                // Auto-rearm for next segment
-                                cur_segment <= cur_segment + 1'b1;
+                                // Auto-rearm for next segment (the ring
+                                // wraps from the last to segment 0)
+                                cur_segment <= (cur_segment == NUM_SEGMENTS - 1)
+                                    ? {SEG_IDX_W{1'b0}} : cur_segment + 1'b1;
                                 seg_count   <= seg_count + 1'b1;
                                 triggered   <= 1'b0;
                                 post_left   <= {LEN_W{1'b0}};
@@ -1968,7 +2250,8 @@ module fcapz_ela #(
                                 trig_delay_pending <= 1'b0;
                                 trig_delay_count   <= 16'h0;
                                 // Set wr_ptr to next segment base
-                                wr_ptr      <= (cur_segment + 1) * SEG_DEPTH[PTR_W-1:0];
+                                wr_ptr      <= (cur_segment == NUM_SEGMENTS - 1)
+                                    ? {PTR_W{1'b0}} : (cur_segment + 1) * SEG_DEPTH[PTR_W-1:0];
                                 segment_wrapped <= 1'b0;
                             end
                         end else begin
@@ -2019,19 +2302,123 @@ module fcapz_ela #(
         end
     end
 
-    // ---- Register read mux -------------------------------------------------
-    integer seq_rd_stage, seq_rd_off;
+    // ---- Readback-only upper bits of the value / mask registers -----------
+    // Below 32 sample bits, a comparator value or mask register only uses
+    // its low SAMPLE_W bits; the rest are kept only so a read returns what
+    // was written.  They live in one small inferred memory (distributed RAM
+    // where the family has it) instead of flops, with a written-since-reset
+    // bit per entry so a read before any write returns the reset value.
+    // READBACK_RAM=0 keeps them in the register flops, for families without
+    // async-read LUT RAM, where the memory would turn back into flops plus a
+    // read mux and cost more than it saves.  Without the sequencer there are
+    // only two to four registers, too few for the memory to pay off, so they
+    // stay in flops there too.
+    // Entries: 0 TRIG_VALUE, 1 TRIG_MASK, 2 SQ_VALUE, 3 SQ_MASK, then per
+    // sequencer stage s: 4+4s VALUE_A, +1 MASK_A, +2 VALUE_B, +3 MASK_B.
+    localparam HAS_CFG_HI = (SAMPLE_W < 32) && (READBACK_RAM != 0) && HAS_SEQUENCER;
+    localparam CFG_HI_W   = HAS_CFG_HI ? (32 - SAMPLE_W) : 1;
+    localparam CFG_HI_N   = 4 + 4 * TRIG_STAGES;
+    localparam CFG_HI_IW  = $clog2(CFG_HI_N);
+    reg                 cfg_hi_hit;
+    reg [CFG_HI_IW-1:0] cfg_hi_idx;
+    integer             cfg_hi_s;
+    always @(*) begin
+        cfg_hi_hit = 1'b0;
+        cfg_hi_idx = {CFG_HI_IW{1'b0}};
+        if (jtag_addr == ADDR_TRIG_VALUE) begin
+            cfg_hi_hit = 1'b1; cfg_hi_idx = 0;
+        end
+        if (jtag_addr == ADDR_TRIG_MASK) begin
+            cfg_hi_hit = 1'b1; cfg_hi_idx = 1;
+        end
+        if (HAS_STOR_QUAL && jtag_addr == ADDR_SQ_VALUE) begin
+            cfg_hi_hit = 1'b1; cfg_hi_idx = 2;
+        end
+        if (HAS_STOR_QUAL && jtag_addr == ADDR_SQ_MASK) begin
+            cfg_hi_hit = 1'b1; cfg_hi_idx = 3;
+        end
+        if (HAS_SEQUENCER) begin
+            for (cfg_hi_s = 0; cfg_hi_s < TRIG_STAGES; cfg_hi_s = cfg_hi_s + 1) begin
+                if (jtag_addr == ADDR_SEQ_BASE + cfg_hi_s * SEQ_STRIDE + 4) begin
+                    cfg_hi_hit = 1'b1; cfg_hi_idx = 4 + 4 * cfg_hi_s;
+                end
+                if (jtag_addr == ADDR_SEQ_BASE + cfg_hi_s * SEQ_STRIDE + 8) begin
+                    cfg_hi_hit = 1'b1; cfg_hi_idx = 5 + 4 * cfg_hi_s;
+                end
+                if (HAS_DUAL_COMPARE &&
+                    jtag_addr == ADDR_SEQ_BASE + cfg_hi_s * SEQ_STRIDE + 12) begin
+                    cfg_hi_hit = 1'b1; cfg_hi_idx = 6 + 4 * cfg_hi_s;
+                end
+                if (HAS_DUAL_COMPARE &&
+                    jtag_addr == ADDR_SEQ_BASE + cfg_hi_s * SEQ_STRIDE + 16) begin
+                    cfg_hi_hit = 1'b1; cfg_hi_idx = 7 + 4 * cfg_hi_s;
+                end
+            end
+        end
+    end
+    wire [31:0] cfg_hi_word;  // upper bits of the addressed entry, low bits 0
+    generate
+        if (HAS_CFG_HI) begin : g_cfg_hi
+            reg [CFG_HI_W-1:0] cfg_hi_mem [0:CFG_HI_N-1];
+            reg [CFG_HI_N-1:0] cfg_hi_set;
+            always @(posedge jtag_clk)
+                if (jtag_wr_en && cfg_hi_hit)
+                    cfg_hi_mem[cfg_hi_idx] <= jtag_wdata[31:SAMPLE_W];
+            always @(posedge jtag_clk or posedge jtag_rst) begin
+                if (jtag_rst)
+                    cfg_hi_set <= {CFG_HI_N{1'b0}};
+                else if (jtag_wr_en && cfg_hi_hit)
+                    cfg_hi_set[cfg_hi_idx] <= 1'b1;
+            end
+            // Reset values: masks all ones, except SQ_MASK (0); values 0.
+            wire cfg_hi_rst_ones = cfg_hi_idx[0] && (cfg_hi_idx != 3);
+            wire [CFG_HI_W-1:0] cfg_hi_rd =
+                cfg_hi_set[cfg_hi_idx] ? cfg_hi_mem[cfg_hi_idx]
+                                       : {CFG_HI_W{cfg_hi_rst_ones}};
+            assign cfg_hi_word = cfg_hi_hit ? {cfg_hi_rd, {SAMPLE_W{1'b0}}} : 32'h0;
+        end else begin : g_no_cfg_hi
+            assign cfg_hi_word = 32'h0;
+        end
+    endgenerate
+    // The flops keep only the low bits once the upper ones read from memory.
+    localparam [31:0] CFG_LO_MASK = HAS_CFG_HI ? ((32'h1 << SAMPLE_W) - 32'h1)
+                                               : 32'hFFFF_FFFF;
 
-    wire seq_addr_hit = HAS_SEQUENCER && (jtag_addr >= ADDR_SEQ_BASE) &&
-                        (jtag_addr < ADDR_SEQ_BASE + TRIG_STAGES * SEQ_STRIDE);
-    wire [15:0] seq_addr_delta = jtag_addr - ADDR_SEQ_BASE;
-    wire [31:0] seq_rd_stage_w = seq_addr_hit ? (seq_addr_delta / SEQ_STRIDE) : 32'h0;
-    wire [31:0] seq_rd_off_w   = seq_addr_hit ? (seq_addr_delta % SEQ_STRIDE) : 32'h0;
-    wire [31:0] seq_cfg_r      = jtag_seq_cfg[seq_rd_stage_w];
-    wire [31:0] seq_value_a_r  = jtag_seq_value_a[seq_rd_stage_w];
-    wire [31:0] seq_mask_a_r   = jtag_seq_mask_a[seq_rd_stage_w];
-    wire [31:0] seq_value_b_r  = jtag_seq_value_b[seq_rd_stage_w];
-    wire [31:0] seq_mask_b_r   = jtag_seq_mask_b[seq_rd_stage_w];
+    // ---- Register read mux -------------------------------------------------
+    // Sequencer stage readback: constant address decode, one-hot OR of the
+    // selected word (0 for an address that hits no stage register).  The
+    // generate keeps the always block out of builds without a sequencer,
+    // where it would read no signal and some simulators never run it.
+    wire [31:0] seq_rd_word;
+    generate
+        if (HAS_SEQUENCER) begin : g_seq_rd
+            integer seq_rd_i;
+            reg [31:0] seq_rd_r;
+            always @(*) begin
+                seq_rd_r = 32'h0;
+                for (seq_rd_i = 0; seq_rd_i < TRIG_STAGES; seq_rd_i = seq_rd_i + 1) begin
+                    if (jtag_addr == ADDR_SEQ_BASE + seq_rd_i * SEQ_STRIDE)
+                        seq_rd_r = seq_rd_r | jtag_seq_cfg[seq_rd_i];
+                    if (jtag_addr == ADDR_SEQ_BASE + seq_rd_i * SEQ_STRIDE + 4)
+                        seq_rd_r = seq_rd_r | (jtag_seq_value_a[seq_rd_i] & CFG_LO_MASK);
+                    if (jtag_addr == ADDR_SEQ_BASE + seq_rd_i * SEQ_STRIDE + 8)
+                        seq_rd_r = seq_rd_r | (jtag_seq_mask_a[seq_rd_i] & CFG_LO_MASK);
+                    if (jtag_addr == ADDR_SEQ_BASE + seq_rd_i * SEQ_STRIDE + 12)
+                        seq_rd_r = seq_rd_r
+                                   | (HAS_DUAL_COMPARE
+                                      ? (jtag_seq_value_b[seq_rd_i] & CFG_LO_MASK) : 32'h0);
+                    if (jtag_addr == ADDR_SEQ_BASE + seq_rd_i * SEQ_STRIDE + 16)
+                        seq_rd_r = seq_rd_r
+                                   | (HAS_DUAL_COMPARE
+                                      ? (jtag_seq_mask_b[seq_rd_i] & CFG_LO_MASK)
+                                      : 32'hFFFF_FFFF);
+                end
+            end
+            assign seq_rd_word = seq_rd_r | cfg_hi_word;
+        end else begin : g_no_seq_rd
+            assign seq_rd_word = 32'h0;
+        end
+    endgenerate
 
     function [31:0] sample_chunk_word;
         input [SAMPLE_W-1:0] sample;
@@ -2066,8 +2453,6 @@ module fcapz_ela #(
     always @(*) begin
         // defaults
         jtag_rdata_mux = 0;
-        seq_rd_stage = 0;
-        seq_rd_off = 0;
 
         case (jtag_addr)
             // VERSION layout (defined in rtl/fcapz_version.vh, generated
@@ -2079,18 +2464,21 @@ module fcapz_ela #(
             // trusting any other ELA register on this chain.
             ADDR_VERSION:     jtag_rdata_mux = `FCAPZ_ELA_VERSION_REG;
             ADDR_CTRL:        jtag_rdata_mux = jtag_ctrl;
-            ADDR_STATUS:      jtag_rdata_mux = {28'h0, overflow, rb_done_jtag, triggered, armed};
+            ADDR_STATUS:      jtag_rdata_mux = {27'h0, ctrl_cmd_busy, overflow, rb_done_jtag,
+                                                triggered, armed};
             ADDR_SAMPLE_W:    jtag_rdata_mux = SAMPLE_W;
             ADDR_DEPTH:       jtag_rdata_mux = DEPTH;
             ADDR_PRETRIG:     jtag_rdata_mux = jtag_pretrig_len;
             ADDR_POSTTRIG:    jtag_rdata_mux = jtag_posttrig_len;
             ADDR_CAPTURE_LEN: jtag_rdata_mux = rb_window_len_jtag;
             ADDR_TRIG_MODE:   jtag_rdata_mux = jtag_trig_mode;
-            ADDR_TRIG_VALUE:  jtag_rdata_mux = jtag_trig_value;
-            ADDR_TRIG_MASK:   jtag_rdata_mux = jtag_trig_mask;
+            ADDR_TRIG_VALUE:  jtag_rdata_mux = (jtag_trig_value & CFG_LO_MASK) | cfg_hi_word;
+            ADDR_TRIG_MASK:   jtag_rdata_mux = (jtag_trig_mask & CFG_LO_MASK) | cfg_hi_word;
             ADDR_SQ_MODE:     jtag_rdata_mux = HAS_STOR_QUAL ? jtag_sq_mode : 32'h0;
-            ADDR_SQ_VALUE:    jtag_rdata_mux = HAS_STOR_QUAL ? jtag_sq_value : 32'h0;
-            ADDR_SQ_MASK:     jtag_rdata_mux = HAS_STOR_QUAL ? jtag_sq_mask : 32'h0;
+            ADDR_SQ_VALUE:    jtag_rdata_mux = HAS_STOR_QUAL
+                                  ? ((jtag_sq_value & CFG_LO_MASK) | cfg_hi_word) : 32'h0;
+            ADDR_SQ_MASK:     jtag_rdata_mux = HAS_STOR_QUAL
+                                  ? ((jtag_sq_mask & CFG_LO_MASK) | cfg_hi_word) : 32'h0;
             ADDR_FEATURES:    jtag_rdata_mux = FEATURES;
             ADDR_CHAN_SEL:    jtag_rdata_mux = HAS_CHANNEL_MUX ? {24'h0, jtag_chan_sel} : 32'h0;
             ADDR_NUM_CHAN:    jtag_rdata_mux = NUM_CHANNELS;
@@ -2116,26 +2504,32 @@ module fcapz_ela #(
             ADDR_TIMESTAMP_W: jtag_rdata_mux = TIMESTAMP_W;
             ADDR_COMPARE_CAPS: jtag_rdata_mux = COMPARE_CAPS;
             ADDR_WIDE_SEL:    jtag_rdata_mux = HAS_WIDE_TRIG ? {24'h0, jtag_wide_sel} : 32'h0;
+            ADDR_BUILD_ID:    jtag_rdata_mux = BUILD_ID;
             ADDR_DATA_OFFSET: jtag_rdata_mux = jtag_data_offset;
             ADDR_CAPTURE_GEN: jtag_rdata_mux = {16'h0, capture_gen};
             ADDR_RLE_CTRL:    jtag_rdata_mux = HAS_RLE ? {30'h0, jtag_rle_ctrl} : 32'h0;
             ADDR_RLE_W:       jtag_rdata_mux = RLE_W;
             ADDR_RLE_POST_CLKS: jtag_rdata_mux = HAS_RLE ? jtag_rle_post_clks : {POST_CLK_W{1'b0}};
+            ADDR_STREAM_CTRL:   jtag_rdata_mux = HAS_SEGMENTS ? {26'h0, jtag_stream_ctrl} : 32'h0;
+            ADDR_STREAM_RELEASE: jtag_rdata_mux = HAS_SEGMENTS ? jtag_rel_payload : 32'h0;
+            // 0: {session, completed}, 1: released, 2: lost (saturating).
+            ADDR_STREAM_DATA:   jtag_rdata_mux = !HAS_SEGMENTS ? 32'h0
+                : (jtag_stream_ctrl[5:4] == 2'd0) ? {rb_stream_session_jtag, rb_stream_w_jtag}
+                : (jtag_stream_ctrl[5:4] == 2'd1) ? {8'h0, rb_stream_r_jtag}
+                : (jtag_stream_ctrl[5:4] == 2'd2) ? rb_stream_lost_jtag
+                : 32'h0;
+            // [0] release in flight, [1] ring on, [2] raw blocks, [3] waiting
+            // for a free segment, [4] a release was refused, [5] the selected
+            // segment starts after a wait, [6] the state shown is from after
+            // the latest ARM / reset, [15:8] session.
+            ADDR_STREAM_STATUS: jtag_rdata_mux = !HAS_SEGMENTS ? 32'h0
+                : {16'h0, rb_stream_session_jtag, 1'b0, rb_stream_cur_jtag,
+                   rb_stream_gap_jtag[jtag_seg_sel_clamped],
+                   rb_stream_flags_jtag[3], rb_stream_flags_jtag[2],
+                   rb_stream_flags_jtag[1], rb_stream_flags_jtag[0],
+                   (jtag_rel_req != jtag_rel_ack_sync2)};
 
-            default: begin
-                if (seq_addr_hit) begin
-                    seq_rd_stage = seq_rd_stage_w;
-                    seq_rd_off   = seq_rd_off_w;
-                    case (seq_rd_off)
-                        0:  jtag_rdata_mux = seq_cfg_r;
-                        4:  jtag_rdata_mux = seq_value_a_r;
-                        8:  jtag_rdata_mux = seq_mask_a_r;
-                        12: jtag_rdata_mux = HAS_DUAL_COMPARE ? seq_value_b_r : 32'h0;
-                        16: jtag_rdata_mux = HAS_DUAL_COMPARE ? seq_mask_b_r : 32'hFFFF_FFFF;
-                        default: jtag_rdata_mux = 32'h0;
-                    endcase
-                end
-            end
+            default: jtag_rdata_mux = seq_rd_word;
         endcase
     end
 

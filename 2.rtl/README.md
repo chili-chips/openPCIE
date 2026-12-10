@@ -220,7 +220,7 @@ IEEE 1800-2009 SystemVerilog. For the opensource RTL and the models that stand i
 
 ### On-chip debug: fpgacapZero
 
-A logic analyzer inside the FPGA is the board's waveform viewer. Ours is [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz, Apache-2.0): plain Verilog, read over JTAG, so it builds with openXC7. Vivado's ChipScope ILA does not: it is closed and Vivado-only. The fcapz RTL is vendored, unmodified, in [`src/fpgacapZero`](0.common.opensource/src/fpgacapZero) (v0.5.1).
+A logic analyzer inside the FPGA is the board's waveform viewer. Ours is [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz, Apache-2.0): plain Verilog, read over JTAG, so it builds with openXC7. Vivado's ChipScope ILA does not: it is closed and Vivado-only. The fcapz RTL is vendored, unmodified, in [`src/fpgacapZero`](0.common.opensource/src/fpgacapZero) (`main` at `f7ad9bf`, 2026-12-09, after v0.5.2).
 
 The firmware ends by writing its result marker to `status.result` (`0x3000_002C`, values in [3.sw](../3.sw/README.md#3-self-test--debug-codes)). It sends no TLP. PASS (`0x0000FACE`) also lights `led_link_up[3]`, no analyzer needed. For anything else, capture it.
 
@@ -236,11 +236,11 @@ The firmware ends by writing its result marker to `status.result` (`0x3000_002C`
 
 **Build:** `make FCAPZ=1 SEED=1` in [`4.build/hw_build.openXC7`](../4.build/hw_build.openXC7). It sets the top's parameter `FCAPZ` and adds one `BSCANE2` (JTAG USER1). The bitstream lands in `build_artifacts/work/x4g1.direct.fcapz.seed1/`; the committed ones stay without the analyzer.
 
-**Cost** (x4 Gen1, openXC7 main, 2026-12-02): +1,939 LUTs, +1,658 flip-flops, 3 `RAMB18E1`, one BUFG. `user_clk` keeps 141-150 MHz (125 needed), the JTAG clock about 100 MHz. The 250 MHz `pipe_clk` of the GTPs becomes seed-sensitive: `SEED=1` passes (287 MHz), seeds 2 and 3 miss (230 and 239 MHz). Hence `SEED=1`.
+**Cost** (x4 Gen1, `SEED=1`, openXC7 main, fcapz `f7ad9bf`, 2026-12-09): +1,595 LUTs, +1,538 flip-flops, 3 `RAMB18E1`. `pipe_clk` passes (279 MHz, 250 needed), the JTAG clock 82 MHz. `user_clk` misses 125 MHz with and without the analyzer (102 and 111 MHz); its critical path is in the CPU (`imem_rdat`), not in fcapz.
 
 **Capture** with the board's Xilinx JTAG pod:
 1. Start Vivado's `hw_server` (Vivado or the free Vivado Lab Edition), the pod plugged in: `hw_server -d`.
-2. Install the host tools: `pip install fpgacapzero==0.5.1`, the same version as the RTL.
+2. Install the host tools from the same commit as the RTL: `pip install "fpgacapzero @ git+https://github.com/lcapossio/fpgacapZero@f7ad9bf"`.
 3. Program the board and check that the analyzer answers:
    `fcapz --backend hw_server --port 3121 --tap xc7a200t --program build_artifacts/work/x4g1.direct.fcapz.seed1/top.x4g1.direct.bit probe`
 4. Arm it. It fires when the firmware writes its result (`fw_result` changes and is not 0):
@@ -254,7 +254,7 @@ The firmware ends by writing its result marker to `status.result` (`0x3000_002C`
    While it waits, restart the link with PERST#. The firmware runs again after link-up. The analyzer has no reset of ours, so its setup survives PERST#.
 5. Open `fw_result.vcd` in WaveCrux.
 
-`fcapz.prob` says 125 MHz, the x4 Gen1 `user_clk`. For x1 Gen2 add `--sample-clock-hz 62500000`. For other signals, change `ela_probe` in [`RC_opensource.sv`](0.common.opensource/src/RC_opensource.sv) and `fcapz.prob` together. The live web view is `fcapz-web` ([fcapz manual](https://github.com/lcapossio/fpgacapZero/blob/v0.5.1/docs/03_first_capture.md)).
+`fcapz.prob` says 125 MHz, the x4 Gen1 `user_clk`. For x1 Gen2 add `--sample-clock-hz 62500000`. For other signals, change `ela_probe` in [`RC_opensource.sv`](0.common.opensource/src/RC_opensource.sv) and `fcapz.prob` together. The live web view is `fcapz-web` ([fcapz manual](https://github.com/lcapossio/fpgacapZero/blob/f7ad9bf/docs/03_first_capture.md)).
 
 The Vivado ILA still works: `fw_result` is marked `mark_debug` in [`soc_top.sv`](0.common.opensource/src/soc_top.sv), so **Set Up Debug** lists it.
 
