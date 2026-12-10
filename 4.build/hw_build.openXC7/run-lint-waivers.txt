@@ -165,7 +165,7 @@ checkrtl ^src/pcie/init_ctrl\.sv:[0-9]+: 'u_pcie\.u_phy_top\.u_gtp_wrapper\.u_in
 # any time, UG472; a late one only delays the switch). It is right even
 # though pipe_clk_sel comes from a clock of one family with the mux's I0, so
 # the model's first select flop (s0_m) captures nothing from another clock
-# (draft issue)
+# (uhdm2rtlil#1990)
 checkrtl ^checkrtl_models/BUFGCTRL\.sv:[0-9.-]+: 'u_pcie\.u_clk_rst_gen\.u_pipe_clk\.s0_m' sdc/broad_cut: set_false_path -to u_pcie/u_clk_rst_gen/u_pipe_clk/S0 \(checkrtl\.sdc:[0-9]+\) ends on 1 register of 1
 # rule sdc: refclk (refclk_p, 100 MHz) clocks the GTP's PLL0 only, a hard
 # block; the design's flops run on the clocks the MMCM makes from TXOUTCLK.

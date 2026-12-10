@@ -15,7 +15,7 @@
     {
       "kind": "signal",
       "id": "6eda0999-1",
-      "ref": "122",
+      "ref": "165",
       "path": "tb.tlp_view.tx_tlp_valid",
       "name": "tx_tlp_valid",
       "color": 4283417591,
@@ -25,7 +25,7 @@
     {
       "kind": "signal",
       "id": "6eda0999-2",
-      "ref": "119",
+      "ref": "162",
       "path": "tb.tlp_view.tx_tlp_data",
       "name": "tx_tlp_data",
       "color": 4283417591,
@@ -35,7 +35,7 @@
     {
       "kind": "signal",
       "id": "6eda0999-3",
-      "ref": "131",
+      "ref": "174",
       "path": "tb.tlp_view.rx_tlp_valid",
       "name": "rx_tlp_valid",
       "color": 4294948685,
@@ -45,7 +45,7 @@
     {
       "kind": "signal",
       "id": "6eda0999-4",
-      "ref": "128",
+      "ref": "171",
       "path": "tb.tlp_view.rx_tlp_data",
       "name": "rx_tlp_data",
       "color": 4294948685,
@@ -55,7 +55,7 @@
     {
       "kind": "signal",
       "id": "4d164393-6",
-      "ref": "5",
+      "ref": "49",
       "path": "tb.dut.u_pcie.u_phy_top.u_pcie_ep.RxData",
       "name": "RxData",
       "color": 4283417591,
@@ -65,7 +65,7 @@
     {
       "kind": "signal",
       "id": "4d164393-7",
-      "ref": "6",
+      "ref": "51",
       "path": "tb.dut.u_pcie.u_phy_top.u_pcie_ep.RxDataK",
       "name": "RxDataK",
       "color": 4283417591,
@@ -75,7 +75,7 @@
     {
       "kind": "signal",
       "id": "4d164393-8",
-      "ref": "7",
+      "ref": "50",
       "path": "tb.dut.u_pcie.u_phy_top.u_pcie_ep.TxData",
       "name": "TxData",
       "color": 4294948685,
@@ -85,7 +85,7 @@
     {
       "kind": "signal",
       "id": "4d164393-9",
-      "ref": "8",
+      "ref": "52",
       "path": "tb.dut.u_pcie.u_phy_top.u_pcie_ep.TxDataK",
       "name": "TxDataK",
       "color": 4294948685,
@@ -137,15 +137,15 @@
       "instanceNumber": 1,
       "config": {
         "bindings": {
-          "clk": "118",
-          "tlp_data": "119",
-          "tlp_sop": "120",
-          "tlp_eop": "121",
-          "tlp_valid": "122",
-          "peer_data": "123",
-          "peer_sop": "124",
-          "peer_eop": "125",
-          "peer_valid": "126"
+          "clk": "161",
+          "tlp_data": "162",
+          "tlp_sop": "163",
+          "tlp_eop": "164",
+          "tlp_valid": "165",
+          "peer_data": "166",
+          "peer_sop": "167",
+          "peer_eop": "168",
+          "peer_valid": "169"
         },
         "parameters": {
           "span": "until_next"
@@ -157,15 +157,15 @@
       "instanceNumber": 1,
       "config": {
         "bindings": {
-          "clk": "127",
-          "tlp_data": "128",
-          "tlp_sop": "129",
-          "tlp_eop": "130",
-          "tlp_valid": "131",
-          "peer_data": "132",
-          "peer_sop": "133",
-          "peer_eop": "134",
-          "peer_valid": "135"
+          "clk": "170",
+          "tlp_data": "171",
+          "tlp_sop": "172",
+          "tlp_eop": "173",
+          "tlp_valid": "174",
+          "peer_data": "175",
+          "peer_sop": "176",
+          "peer_eop": "177",
+          "peer_valid": "178"
         },
         "parameters": {
           "span": "until_next"
@@ -177,9 +177,9 @@
       "instanceNumber": 3,
       "config": {
         "bindings": {
-          "pclk": "3",
-          "data": "5",
-          "datak": "6"
+          "pclk": "15",
+          "data": "49",
+          "datak": "51"
         },
         "parameters": {
           "scrambling": "auto",
@@ -192,9 +192,9 @@
       "instanceNumber": 4,
       "config": {
         "bindings": {
-          "pclk": "3",
-          "data": "7",
-          "datak": "8"
+          "pclk": "15",
+          "data": "50",
+          "datak": "52"
         },
         "parameters": {
           "scrambling": "auto",
@@ -207,9 +207,9 @@
       "instanceNumber": 3,
       "config": {
         "bindings": {
-          "pclk": "3",
-          "data": "5",
-          "datak": "6"
+          "pclk": "15",
+          "data": "49",
+          "datak": "51"
         },
         "parameters": {
           "scrambling": "auto",
@@ -224,9 +224,9 @@
       "instanceNumber": 4,
       "config": {
         "bindings": {
-          "pclk": "3",
-          "data": "7",
-          "datak": "8"
+          "pclk": "15",
+          "data": "50",
+          "datak": "52"
         },
         "parameters": {
           "scrambling": "auto",

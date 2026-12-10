@@ -15,7 +15,7 @@
     {
       "kind": "signal",
       "id": "x4-1",
-      "ref": "142",
+      "ref": "190",
       "path": "tb.tlp_view.tx_tlp_valid",
       "name": "tx_tlp_valid",
       "color": 4283417591,
@@ -25,7 +25,7 @@
     {
       "kind": "signal",
       "id": "x4-2",
-      "ref": "139",
+      "ref": "187",
       "path": "tb.tlp_view.tx_tlp_data",
       "name": "tx_tlp_data",
       "color": 4283417591,
@@ -35,7 +35,7 @@
     {
       "kind": "signal",
       "id": "x4-3",
-      "ref": "151",
+      "ref": "199",
       "path": "tb.tlp_view.rx_tlp_valid",
       "name": "rx_tlp_valid",
       "color": 4294948685,
@@ -45,7 +45,7 @@
     {
       "kind": "signal",
       "id": "x4-4",
-      "ref": "148",
+      "ref": "196",
       "path": "tb.tlp_view.rx_tlp_data",
       "name": "rx_tlp_data",
       "color": 4294948685,
@@ -55,7 +55,7 @@
     {
       "kind": "signal",
       "id": "x4-5",
-      "ref": "74",
+      "ref": "80",
       "path": "tb.dut.u_pcie.u_phy_top.u_x4.pipe_dn_data",
       "name": "pipe_dn_data",
       "color": 4283417591,
@@ -65,7 +65,7 @@
     {
       "kind": "signal",
       "id": "x4-6",
-      "ref": "75",
+      "ref": "81",
       "path": "tb.dut.u_pcie.u_phy_top.u_x4.pipe_dn_data1",
       "name": "pipe_dn_data1",
       "color": 4283417591,
@@ -75,7 +75,7 @@
     {
       "kind": "signal",
       "id": "x4-7",
-      "ref": "76",
+      "ref": "82",
       "path": "tb.dut.u_pcie.u_phy_top.u_x4.pipe_dn_data2",
       "name": "pipe_dn_data2",
       "color": 4283417591,
@@ -85,7 +85,7 @@
     {
       "kind": "signal",
       "id": "x4-8",
-      "ref": "77",
+      "ref": "83",
       "path": "tb.dut.u_pcie.u_phy_top.u_x4.pipe_dn_data3",
       "name": "pipe_dn_data3",
       "color": 4283417591,
@@ -95,7 +95,7 @@
     {
       "kind": "signal",
       "id": "x4-9",
-      "ref": "82",
+      "ref": "88",
       "path": "tb.dut.u_pcie.u_phy_top.u_x4.pipe_up_data",
       "name": "pipe_up_data",
       "color": 4294948685,
@@ -105,7 +105,7 @@
     {
       "kind": "signal",
       "id": "x4-10",
-      "ref": "83",
+      "ref": "89",
       "path": "tb.dut.u_pcie.u_phy_top.u_x4.pipe_up_data1",
       "name": "pipe_up_data1",
       "color": 4294948685,
@@ -115,7 +115,7 @@
     {
       "kind": "signal",
       "id": "x4-11",
-      "ref": "84",
+      "ref": "90",
       "path": "tb.dut.u_pcie.u_phy_top.u_x4.pipe_up_data2",
       "name": "pipe_up_data2",
       "color": 4294948685,
@@ -125,7 +125,7 @@
     {
       "kind": "signal",
       "id": "x4-12",
-      "ref": "85",
+      "ref": "91",
       "path": "tb.dut.u_pcie.u_phy_top.u_x4.pipe_up_data3",
       "name": "pipe_up_data3",
       "color": 4294948685,
@@ -172,15 +172,15 @@
       "instanceNumber": 1,
       "config": {
         "bindings": {
-          "clk": "138",
-          "tlp_data": "139",
-          "tlp_sop": "140",
-          "tlp_eop": "141",
-          "tlp_valid": "142",
-          "peer_data": "143",
-          "peer_sop": "144",
-          "peer_eop": "145",
-          "peer_valid": "146"
+          "clk": "186",
+          "tlp_data": "187",
+          "tlp_sop": "188",
+          "tlp_eop": "189",
+          "tlp_valid": "190",
+          "peer_data": "191",
+          "peer_sop": "192",
+          "peer_eop": "193",
+          "peer_valid": "194"
         },
         "parameters": {
           "span": "until_next"
@@ -192,15 +192,15 @@
       "instanceNumber": 1,
       "config": {
         "bindings": {
-          "clk": "147",
-          "tlp_data": "148",
-          "tlp_sop": "149",
-          "tlp_eop": "150",
-          "tlp_valid": "151",
-          "peer_data": "152",
-          "peer_sop": "153",
-          "peer_eop": "154",
-          "peer_valid": "155"
+          "clk": "195",
+          "tlp_data": "196",
+          "tlp_sop": "197",
+          "tlp_eop": "198",
+          "tlp_valid": "199",
+          "peer_data": "200",
+          "peer_sop": "201",
+          "peer_eop": "202",
+          "peer_valid": "203"
         },
         "parameters": {
           "span": "until_next"
@@ -212,15 +212,15 @@
       "instanceNumber": 1,
       "config": {
         "bindings": {
-          "pclk": "72",
-          "data": "74",
-          "datak": "78",
-          "data1": "75",
-          "datak1": "79",
-          "data2": "76",
-          "datak2": "80",
-          "data3": "77",
-          "datak3": "81"
+          "pclk": "78",
+          "data": "80",
+          "datak": "84",
+          "data1": "81",
+          "datak1": "85",
+          "data2": "82",
+          "datak2": "86",
+          "data3": "83",
+          "datak3": "87"
         },
         "parameters": {
           "scrambling": "auto",
@@ -235,15 +235,15 @@
       "instanceNumber": 2,
       "config": {
         "bindings": {
-          "pclk": "73",
-          "data": "82",
-          "datak": "86",
-          "data1": "83",
-          "datak1": "87",
-          "data2": "84",
-          "datak2": "88",
-          "data3": "85",
-          "datak3": "89"
+          "pclk": "79",
+          "data": "88",
+          "datak": "92",
+          "data1": "89",
+          "datak1": "93",
+          "data2": "90",
+          "datak2": "94",
+          "data3": "91",
+          "datak3": "95"
         },
         "parameters": {
           "scrambling": "auto",
@@ -258,15 +258,15 @@
       "instanceNumber": 1,
       "config": {
         "bindings": {
-          "pclk": "72",
-          "data": "74",
-          "datak": "78",
-          "data1": "75",
-          "datak1": "79",
-          "data2": "76",
-          "datak2": "80",
-          "data3": "77",
-          "datak3": "81"
+          "pclk": "78",
+          "data": "80",
+          "datak": "84",
+          "data1": "81",
+          "datak1": "85",
+          "data2": "82",
+          "datak2": "86",
+          "data3": "83",
+          "datak3": "87"
         },
         "parameters": {
           "scrambling": "auto",
@@ -283,15 +283,15 @@
       "instanceNumber": 2,
       "config": {
         "bindings": {
-          "pclk": "73",
-          "data": "82",
-          "datak": "86",
-          "data1": "83",
-          "datak1": "87",
-          "data2": "84",
-          "datak2": "88",
-          "data3": "85",
-          "datak3": "89"
+          "pclk": "79",
+          "data": "88",
+          "datak": "92",
+          "data1": "89",
+          "datak1": "93",
+          "data2": "90",
+          "datak2": "94",
+          "data3": "91",
+          "datak3": "95"
         },
         "parameters": {
           "scrambling": "auto",
