@@ -13,7 +13,7 @@
 #                               a Message and a stale Completion; a UR
 #         bash run-soc.sh all   the three
 # Prints the test's verdict line ("TEST PASSED"); exits 1 if any failed.
-# SOC_BUILD (default ~/.cache/openpcie/soc) is the build directory; the
+# SOC_BUILD (default 5.sim/obj/soc in this checkout) is the build directory; the
 # waveform is $SOC_BUILD/<test>/tb_soc.fst. SOC_JOBS: the build jobs (default 0, every
 # core; run-regression.sh gives it its share).
 # SEED: the registers start at random values (a missing reset shows), the
@@ -26,7 +26,7 @@ R=$(cd "$HERE/../.." && pwd)
 E=$R/2.rtl/0.common.opensource/src/CPU.eduBOS5
 # the sources: tb_soc.filelist (the SOC's lists from 2.rtl, tb_soc.sv)
 SRC=$(bash "$R/4.build/hw_build.openXC7/filelist.sh" "$HERE/tb_soc.filelist")
-B=${SOC_BUILD:-$HOME/.cache/openpcie/soc}
+B=${SOC_BUILD:-$HERE/../obj/soc}  # per checkout: a shared one mixed clones
 SEED=${SEED:-$((RANDOM + 1))}
 VSEED=(+verilator+rand+reset+2 "+verilator+seed+$SEED")
 [ "$SEED" = off ] && VSEED=()

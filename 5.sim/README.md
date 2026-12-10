@@ -257,7 +257,7 @@ EP -> RC   Completion with data              Device 0002, Vendor 14FC
 RC -> EP   Config write type 0  Reg=01   Command = 0           memory decode off
 RC -> EP   Config write type 0  Reg=04   BAR0 = 0xFFFFFFFF     size it ...
 RC -> EP   Config read  type 0  Reg=04   BAR0
-EP -> RC   Completion with data              0xFFFFF008            4 KB, 32-bit, prefetchable
+EP -> RC   Completion with data              0xFFFFF000            4 KB, 32-bit, not prefetchable
 RC -> EP   Config write type 0  Reg=04   BAR0 = 0x80000000     ... and place it
            ... the same for BAR1 (1 KB -> 0x80001000), BAR2/3 (64-bit, 8 GB:
            parked above 4 GB), BAR4/5 (read back 0: not implemented) ...
@@ -443,7 +443,7 @@ Then open [`tb.x1g1.direct.TLP-DLL-PIPE.wavecrux`](tb.x1g1.direct.TLP-DLL-PIPE.w
 - SKP ordered sets: the Root Complex sends one every 5.9 µs, the Endpoint every 4.7 µs (1474 and 1180 symbol times). Each receiver uses them to make up for the clock difference between the two ends.
 - UpdateFC DLLPs: each side re-sends its posted credits about every 30 µs, unchanged, even with no posted TLP in flight.
 
-**BAR0 sizing.** The firmware writes all ones to BAR0 and reads back `0xFFFFF008`: a 4 KB, 32-bit, prefetchable BAR. Then it places it at `0x80000000`:
+**BAR0 sizing.** The firmware writes all ones to BAR0 and reads back `0xFFFFF000`: a 4 KB, 32-bit BAR, not prefetchable (an endpoint's prefetchable BAR is 64-bit, 7.5.2.1). Then it places it at `0x80000000`:
 
 <div align="center">
 <img alt="WaveCrux TLP view: firmware sizing BAR0" src="images/wavecrux-tlp-bar-sizing.png" width=1000>

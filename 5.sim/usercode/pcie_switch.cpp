@@ -99,8 +99,8 @@ static void ep_init(cfg_t &c)
     put32(c, 0x00, 0x000214fc, 0x00000000);  // vendor 0x14fc, device 0x0002
     put32(c, 0x04, 0x00100000, 0x00000547);  // status: capability list; command
     put32(c, 0x08, 0x02800001, 0x00000000);  // network controller, other; revision 1
-    put32(c, 0x10, 0x00000008, 0xfffff000);  // BAR0: 32-bit, prefetchable, 4 KB
-    put32(c, 0x14, 0x00000008, 0xfffffc00);  // BAR1: 32-bit, prefetchable, 1 KB
+    put32(c, 0x10, 0x00000000, 0xfffff000);  // BAR0: 32-bit, 4 KB: not prefetchable, a prefetchable BAR is 64-bit (7.5.2.1)
+    put32(c, 0x14, 0x00000000, 0xfffffc00);  // BAR1: 32-bit, 1 KB: not prefetchable
     put32(c, 0x18, 0x0000000c, 0x00000000);  // BAR2/3: 64-bit, prefetchable, 8 GB
     put32(c, 0x1c, 0x00000000, 0xfffffffe);
     put32(c, 0x34, 0x00000040, 0x00000000);  // capabilities pointer
