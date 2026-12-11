@@ -91,7 +91,6 @@ Since **Yosys 0.67**, Yosys has its own SystemVerilog front end, `read_slang`: t
 |---|---|
 | Primitives need declarations with parameters (a) | [`gen_xilinx_bb.py`](gen_xilinx_bb.py) writes them for the 9 primitives used |
 | No `real` parameters on primitives ([sv-elab#282](https://github.com/povik/sv-elab/issues/282)) | MMCM real settings behind `` `ifndef SYN_YOSYS_BUG `` (b) |
-| `IBUFDS_GTE2.CLKSWING_CFG` default is `"TRUE"`, not `2'b11` ([yosys#6498](https://github.com/YosysHQ/yosys/issues/6498)) | `gen_xilinx_bb.py` writes `2'b11` |
 
 - (a) Yosys's blackboxes have no parameters, and its `cells_sim.v` fails slang's checks ([yosys#6499](https://github.com/YosysHQ/yosys/issues/6499)). So the script takes the declarations from Yosys's own library; the Makefile runs it. Yosys main (after 0.70) adds `read_slang --target xilinx`, which loads that library itself ([yosys#6262](https://github.com/YosysHQ/yosys/pull/6262), [sv-elab#396](https://github.com/povik/sv-elab/pull/396)). On our design it still trips twice: `FDCE`'s `specify` block (6 errors, [yosys#6499](https://github.com/YosysHQ/yosys/issues/6499), fixed on main after 0.71) and `MMCME2_ADV`'s `real` defaults (sv-elab#282). Patch both out, and it builds the same hard blocks, but `CLKSWING_CFG` comes out `"TRUE"` (yosys#6322).
 - (b) In `clk_rst_gen.sv`. The settings are all defaults, and this flow defines `SYN_YOSYS_BUG`.
@@ -400,7 +399,7 @@ Every openXC7 issue this project hit, rechecked on v1.0.0 (nextpnr `3e5c2cdd`); 
 | # | Finding | Status | openPCIE | Upstream |
 |---|---|---|---|---|
 | 1 | GT attribute defaults differ from Xilinx's | open; still on main | [#4](https://github.com/chili-chips/openPCIE/issues/4) | [nextpnr#21](https://github.com/openXC7/nextpnr/issues/21) |
-| 19 | Yosys: wrong `CLKSWING_CFG` default | new, Slang; still on main | [#5](https://github.com/chili-chips/openPCIE/issues/5) | [yosys#6498](https://github.com/YosysHQ/yosys/issues/6498) |
+| 19 | Yosys: wrong `CLKSWING_CFG` default | fixed on Yosys main ([yosys#6562](https://github.com/YosysHQ/yosys/pull/6562)), after 0.71; our Yosys (OSS CAD Suite 2026-12-09) gives `2'b11`, our fix removed | [#5](https://github.com/chili-chips/openPCIE/issues/5) | [yosys#6498](https://github.com/YosysHQ/yosys/issues/6498) |
 | 20 | sv-elab: no `real` primitive parameters | new, Slang; blocks `read_slang --target xilinx` on main (`MMCME2_ADV`) | [#6](https://github.com/chili-chips/openPCIE/issues/6) | [sv-elab#282](https://github.com/povik/sv-elab/issues/282) |
 | 24 | No XPM / UNIMACRO libraries | open; [shims](#shims) stand in | - | - |
 | 26 | `set_multicycle_path` cannot reach registers | new (a); merged on main 2 Nov, no release yet: sign fix (nextpnr#145), multicycle Fmax (nextpnr#150), Fmax skew fix (nextpnr#149), tag value check (nextpnr#154), XDC selectors (nextpnr#153), LUT-RAM tags (nextpnr#152). Main: every `-to` form we tried works; `-from` and `get_pins` are still dropped | [#9](https://github.com/chili-chips/openPCIE/issues/9) | [nextpnr#182](https://github.com/openXC7/nextpnr/issues/182) |
@@ -422,7 +421,7 @@ Each tool workaround in the sources carries a `FIXME` comment (`grep -rn FIXME`)
 | `gtp_wrapper.sv` | `PLL0_CFG`/`PLL1_CFG`: v1.0.0 ignores them and writes `0x1F03DC`, the value the board-proven bitstream runs on; test the RTL value on hardware once a nextpnr with the fix ships | findings row 3 |
 | `Makefile` | `ASSEMBLER=prjxray` by default instead of `fpga-as` | row 27 |
 | `clk_rst_gen.sv` | MMCM `real` parameters left out under `SYN_YOSYS_BUG` (slang flow) | [#6](https://github.com/chili-chips/openPCIE/issues/6) |
-| `gen_xilinx_bb.py` | whole script (blackbox stubs for slang), plus the `CLKSWING_CFG` fix | [#5](https://github.com/chili-chips/openPCIE/issues/5), [#6](https://github.com/chili-chips/openPCIE/issues/6); row 22 fixed on Yosys main |
+| `gen_xilinx_bb.py` | whole script (blackbox stubs for slang) | [#6](https://github.com/chili-chips/openPCIE/issues/6); rows 19 and 22 fixed on Yosys main |
 
 ### Issues we found: Closed
 
@@ -450,7 +449,7 @@ These affected only the pre-v1.0.0 toolchain, which the Makefile no longer uses.
 | 18 | Derived-constraint warning swaps its values ("Overriding derived constraint of 250.0 MHz on net u_pcie.clk_oobclk with user-specified constraint of 125.0 MHz", `clk_oobclk` now `pipe_clk`; the XDC's 250 MHz applied) | main `e313e46f` ([nextpnr#122](https://github.com/openXC7/nextpnr/pull/122)) | nextpnr#85 |
 | 28 | Falling-edge FFs (`IS_C_INVERTED`) timed on the rising edge | main ([nextpnr#174](https://github.com/openXC7/nextpnr/pull/174)): a rise-to-fall path is now timed on the falling edge (retest 2026-11-13); not used by openPCIE | nextpnr#146 |
 | 8 | `BEL` attribute on non-IO cells: the reported name (`SLICE_X162Y177/A5FF`) rejected, an accepted one (`X250Y5/SLICE_X0Y0.AFF`) ignored | main `e1d0aa8b` ([nextpnr#192](https://github.com/openXC7/nextpnr/pull/192)): both name forms place the cell on the same BEL, same FASM (retest 2026-11-16 on the PR); not used by openPCIE | [nextpnr#183](https://github.com/openXC7/nextpnr/issues/183) |
-| 22 | Yosys: `read_slang` fails on the `specify` blocks of `xilinx/cells_sim.v` (106 errors; with `--target xilinx`, 6 in `FDCE`) | Yosys main `ab83f23a2` ([yosys#6512](https://github.com/YosysHQ/yosys/pull/6512)), after 0.71; retest 2026-11-27: 0 errors, with and without `--target xilinx`; `gen_xilinx_bb.py` stays for rows 19 and 20 | [yosys#6499](https://github.com/YosysHQ/yosys/issues/6499) |
+| 22 | Yosys: `read_slang` fails on the `specify` blocks of `xilinx/cells_sim.v` (106 errors; with `--target xilinx`, 6 in `FDCE`) | Yosys main `ab83f23a2` ([yosys#6512](https://github.com/YosysHQ/yosys/pull/6512)), after 0.71; retest 2026-11-27: 0 errors, with and without `--target xilinx`; `gen_xilinx_bb.py` stays for row 20 | [yosys#6499](https://github.com/YosysHQ/yosys/issues/6499) |
 
 #### Fixed in v1.0.0
 
