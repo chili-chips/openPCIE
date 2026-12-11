@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // the selects of a BUFGCTRL from a third clock, one through an inverter (as
-// clk_rst_gen.sv): checkrtl takes the inverter for logic before a synchronizer
+// clk_rst_gen.sv): since uhdm2rtlil#1965 checkrtl takes the inverter as a wire,
+// so the model's select synchronizer is accepted
 // without: none
-// with:    cdc/logic
+// with:    none
 
 module t (
     input  logic clk_a,
