@@ -10,10 +10,10 @@
 [![Sim:Pass](https://badgen.net/badge/Sim/Pass/green)](5.sim)
 [![WaveCrux:YES](https://badgen.net/badge/WaveCrux/YES/green)](https://wavecrux.app)
 [![fCAPZ:Yes](https://badgen.net/badge/fCAPZ/Yes/green)](2.rtl/README.md#on-chip-debug-fpgacapzero)
-[![Verilator:YES](https://badgen.net/badge/Verilator/YES/grey)](4.build/hw_build.openXC7/run-lint.sh)
-[![Icarus:YES](https://badgen.net/badge/Icarus/YES/grey)](2.rtl/0.common.opensource/src/CPU.eduBOS5/sim)
+[![Verilator:YES](https://badgen.net/badge/Verilator/YES/grey)](5.sim/README.md#why-xsim-and-not-verilator)
+[![Icarus:YES](https://badgen.net/badge/Icarus/YES/grey)](5.sim/README.md#why-xsim-and-not-verilator)
 [![XSIM:YES](https://badgen.net/badge/XSIM/YES/green)](5.sim)
-[![JanusHDL:YES](https://badgen.net/badge/JanusHDL/YES/grey)](https://que.no/janushdl/)
+[![JanusHDL:YES](https://badgen.net/badge/JanusHDL/YES/grey)](5.sim/README.md#why-xsim-and-not-verilator)
 [![openXC7:Pass](https://badgen.net/badge/openXC7/Pass/green)](4.build/hw_build.openXC7)
 [![PCIE:Pass](https://badgen.net/badge/PCIE/Pass/green)](https://github.com/chili-chips/openPCIE#bench-validation-results)
 
