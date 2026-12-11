@@ -520,6 +520,13 @@ The **Envox**, our next-door buddy, is responsible for the birth of our backplan
 
 
 ### Community Outreach
+
+**Spotlight:** all four FPGA vendors on one PCIe Gen2 bridge: AMD, Altera, Lattice and Microchip. Andrew E Wilson, [on LinkedIn, 2026-06-23](https://lnkd.in/p/gVvjjPip): *"It's fun bringing all the FPGA vendors together for PCIe. [...] How do we get one DMA transaction to talk to them all?"*
+
+<div align="center">
+  <a href="https://lnkd.in/p/gVvjjPip"><img width="60%" alt="Andrew E Wilson's LinkedIn post: AMD, Altera, Lattice and Microchip FPGA boards on one PCIe Gen2 bridge" src="0.doc/pictures/linkedin-all-fpga-vendors-pcie.png"></a>
+</div>
+
 - [2026-11-01, LinkedIn](https://lnkd.in/p/g3Qi_uvv)
 - [2026-10-25, LinkedIn](https://lnkd.in/p/gNncVdNv)
 - [2026-10-20, LinkedIn (Ferrite)](https://lnkd.in/p/g-yGBEU8)
@@ -529,7 +536,6 @@ The **Envox**, our next-door buddy, is responsible for the birth of our backplan
 - [2026-10-10](https://www.linkedin.com/feed/update/urn:li:activity:7509048253993242624?commentUrn=urn%3Ali%3Acomment%3A%28activity%3A7509048253993242624%2C7514858764861104128%29&dashCommentUrn=urn%3Ali%3Afsd_comment%3A%287514858764861104128%2Curn%3Ali%3Aactivity%3A7509048253993242624%29)
 - [2026-10-05](https://lnkd.in/p/gVDkcKni)
 - [2026-09-15](https://www.linkedin.com/posts/chili-chips_opensource-pcie-activity-7505034443674251264-eed-?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU)
-- [2026-06-23](https://www.linkedin.com/posts/andrew-e-wilson_its-fun-bringing-all-the-fpga-vendors-together-share-7475267075234607104-j50-)
 - [2026-01-26](https://www.linkedin.com/posts/chili-chips_fpga-pcie-riscv-activity-7421756737285734400-Lzlv?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU)
 - [2025-12-19](https://www.linkedin.com/posts/chili-chips_opensource-fpga-gatemate-activity-7407180369269223424-laCE?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU)
 - [2025-08-17](https://www.linkedin.com/pulse/pcie-model-c-simon-southwell-m2fve/?trackingId=CA4nW3if5DVRR%2BXN%2FIkQoQ%3D%3D)
@@ -543,15 +549,18 @@ The **Envox**, our next-door buddy, is responsible for the birth of our backplan
 | openXC7 nextpnr | [nextpnr#21](https://github.com/openXC7/nextpnr/issues/21) | GT attribute defaults differ from Xilinx's | open |
 | openXC7 nextpnr | [nextpnr#182](https://github.com/openXC7/nextpnr/issues/182) | `set_multicycle_path`: `-from` drops the constraint; inferred registers cannot be selected | open |
 | fpga-assembler | [`282ef7c2`](https://github.com/lromor/fpga-assembler/commit/282ef7c2) | `fpga-as` writes `RXCDR_CFG` wrong on every GTP lane | fixed upstream, not yet in the toolchain |
-| Yosys | [yosys#6498](https://github.com/YosysHQ/yosys/issues/6498) | wrong `IBUFDS_GTE2.CLKSWING_CFG` default | open |
+| Yosys | [yosys#6498](https://github.com/YosysHQ/yosys/issues/6498) | wrong `IBUFDS_GTE2.CLKSWING_CFG` default | closed (fixed on Yosys main by [yosys#6562](https://github.com/YosysHQ/yosys/pull/6562), in the OSS CAD Suite 2026-12-09; our workaround removed, [#5](https://github.com/chili-chips/openPCIE/issues/5)) |
 | Yosys | [yosys#6573](https://github.com/YosysHQ/yosys/issues/6573) | `abc9` drops alias names of a net, so XDC `get_nets` misses them | open |
 | openXC7 nextpnr | [nextpnr#251](https://github.com/openXC7/nextpnr/issues/251) | `-o timing-opt` measured at x4 Gen2 (+8%/+9%, -12% by seed); a post-route setup pass, the step Vivado closes 250 MHz with | open |
 | nextpnr | [YosysHQ/nextpnr#1954](https://github.com/YosysHQ/nextpnr/issues/1954) | the same post-route critical-path pass for upstream himbaechel | open |
 | fpga-assembler | [lromor/fpga-assembler#66](https://github.com/lromor/fpga-assembler/issues/66) | compressed bitstreams (Multiple Frame Write), as Vivado makes | open |
 | sv-elab | [sv-elab#282](https://github.com/povik/sv-elab/issues/282) | no `real` parameters on primitives (`MMCME2_ADV`) | open |
-| JanusHDL | [#1](https://github.com/chili-chips/openPCIE/issues/1) | 0.17.0: what simulates and what does not | open |
+| JanusHDL | [#1](https://github.com/chili-chips/openPCIE/issues/1) | 0.17.0: what simulates and what does not | closed (all of it simulates since 0.21.0) |
 | Yosys, sv-elab | [yosys#6499](https://github.com/YosysHQ/yosys/issues/6499), [sv-elab#72](https://github.com/povik/sv-elab/issues/72) | `read_slang` rejects the `specify` blocks of `xilinx/cells_sim.v` | closed (fixed on Yosys main by [yosys#6512](https://github.com/YosysHQ/yosys/pull/6512), not yet released) |
-| EBMC | [hw-cbmc#2341](https://github.com/diffblue/hw-cbmc/issues/2341) | 6.2 rejects a 1-bit enum (eduBOS5 proofs) | closed (fixed on master by [hw-cbmc#2375](https://github.com/diffblue/hw-cbmc/pull/2375), not yet released) |
+| EBMC | [hw-cbmc#2662](https://github.com/diffblue/hw-cbmc/issues/2662) | 6.3: a package function brought in with `import p::*;` is unknown (eduBOS5 proofs, [#10](https://github.com/chili-chips/openPCIE/issues/10)) | open |
+| checkrtl | [uhdm2rtlil#2001](https://github.com/chipsalliance/uhdm2rtlil/issues/2001) | rules `cdcdup` and `reconv` take the mux of two PLL outputs (our `pipe_clk`) as asynchronous to them: 3 waivers in `run-lint-waivers.txt` | open |
+| checkrtl | [uhdm2rtlil#1964](https://github.com/chipsalliance/uhdm2rtlil/issues/1964) | the same for rule `cdc` | closed (fixed in `805c2dcf`, our CI pin) |
+| EBMC | [hw-cbmc#2341](https://github.com/diffblue/hw-cbmc/issues/2341) | 6.2 rejects a 1-bit enum (eduBOS5 proofs) | closed (fixed in 6.3) |
 | openXC7 nextpnr | nextpnr#84, #88, #90, #92, #93, #94, #146 | GT PLL settings; `TXPI_SYNFREQ_PPM`; unconstrained clock timed at 12 MHz; `--placer sa`; truncated FASM assembled; contradicting GT `LOC`; falling-edge FFs | fixed on main, not yet released |
 | openXC7 nextpnr | PRs nextpnr#145, #149, #150, #152, #153, #154 | `set_multicycle_path`: setup sign, Fmax, skew, tag check, XDC selectors, LUT-RAM tags | merged on main, not yet released |
 | openXC7 nextpnr | [nextpnr#183](https://github.com/openXC7/nextpnr/issues/183) | `BEL` attribute: the reported name is rejected, an accepted one ignored | closed (fixed on main by [nextpnr#192](https://github.com/openXC7/nextpnr/pull/192), not yet released) |
