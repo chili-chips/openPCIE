@@ -38,6 +38,7 @@ Long-term goal: a full open PCIE stack, phasing out the Xilinx hard macros, mixe
 
 #### References
 - [PCIE Primer](http://www.anita-simulators.org.uk/wyvernsemi/articles/pci_express.pdf) by Simon Southwell
+- [eduBOS5](https://github.com/chili-chips/eduBOS5), our open-source RISC-V CPU (RV32IM): the default CPU of the RC SoC
 
 --------------------
 
