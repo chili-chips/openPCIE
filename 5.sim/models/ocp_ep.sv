@@ -84,6 +84,7 @@ module ocp_ep
       .pipe_mac   (pipe_mac),
       .phy_rdy    (phy_rdy),
       .rst_pipe_n (),
+      .clk_aon    (),
       .dll_up     (dll_up),
       .fw_pass    (fw_pass)
   );
