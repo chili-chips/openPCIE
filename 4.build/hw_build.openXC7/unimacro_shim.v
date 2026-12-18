@@ -70,8 +70,10 @@ module BRAM_TDP_MACRO #(
 
     reg [W-1:0] mem [0:DEPTH-1];
 
-    reg [READ_WIDTH_A-1:0] doa_int = {READ_WIDTH_A{1'b0}};
-    reg [READ_WIDTH_B-1:0] dob_int = {READ_WIDTH_B{1'b0}};
+    // no initial values: RAMB36E1 powers its outputs up at INIT_A/INIT_B (0),
+    // and PCIE_2_1 takes DOB only after its own read
+    reg [READ_WIDTH_A-1:0] doa_int;
+    reg [READ_WIDTH_B-1:0] dob_int;
 
     // ---- Port A --------------------------------------------------------
     always @(posedge CLKA) begin
@@ -107,7 +109,7 @@ module BRAM_TDP_MACRO #(
     // ---- Optional output registers (DO*_REG) -----------------------------
     generate
         if (DOA_REG != 0) begin : g_doa_reg
-            reg [READ_WIDTH_A-1:0] doa_q = {READ_WIDTH_A{1'b0}};
+            reg [READ_WIDTH_A-1:0] doa_q;
             always @(posedge CLKA)
                 if (RSTA)        doa_q <= {READ_WIDTH_A{1'b0}};
                 else if (REGCEA) doa_q <= doa_int;
@@ -117,7 +119,7 @@ module BRAM_TDP_MACRO #(
         end
 
         if (DOB_REG != 0) begin : g_dob_reg
-            reg [READ_WIDTH_B-1:0] dob_q = {READ_WIDTH_B{1'b0}};
+            reg [READ_WIDTH_B-1:0] dob_q;
             always @(posedge CLKB)
                 if (RSTB)        dob_q <= {READ_WIDTH_B{1'b0}};
                 else if (REGCEB) dob_q <= dob_int;

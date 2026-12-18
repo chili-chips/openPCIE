@@ -5,7 +5,7 @@
 # Accepted lint findings, read by run-lint.sh.
 #
 # One waiver per line:  <phase> <regex>
-#   <phase>  tags | verilator | yosys | reset | ram | iob | checkrtl | slang | verible |
+#   <phase>  tags | verilator | yosys | reset | init | ram | iob | checkrtl | slang | verible |
 #            cdc | check-timing | methodology
 #   <regex>  extended regex (grep -E), matched against one finding line as it
 #            appears in <phase>.all of a run-lint.sh work directory
@@ -89,12 +89,6 @@ verilator ^%Warning-UNUSEDPARAM: src/pcie/pcie_pkg\.sv:[0-9]+:[0-9]+: Parameter 
 # (reviewed 2026-10-13)
 cdc CDC-13 +Critical .* u_pcie/u_clk_rst_gen/u_pipe_clk/S[01]$
 
-# PeakRDL regblock: field_combo / field_storage are unpacked structs whose
-# members are each written by their own always_comb / always_ff. Legal SV
-# (one longest static prefix per process); Verilator flags the whole variable:
-# https://github.com/verilator/verilator/issues/4226 (reviewed 2026-10-13)
-verilator ^%Warning-MULTIDRIVEN: csr\.sv:[0-9]+:[0-9]+: Variable written to in always_(comb|ff) also written by other process .*: '(field_combo|field_storage)'$
-
 # PeakRDL regblock output (generated, rewritten by MakefileCSR): anonymous
 # structs and long generated lines. Verible names no signal in these messages,
 # so file + rule (reviewed 2026-10-14)
@@ -150,23 +144,12 @@ methodology ^SYNTH-6 Warning: The timing for the instance u_soc/(ram_reg_[0-9]+|
 # CLKOUT1) and clk125 (CLKOUT0) come from one MMCM, so they are synchronous,
 # and the XDC times them so: its generated clocks on u_pipe_clk/O come from
 # I0 and I1, and no clock group sets them apart from clk_125mhz_x0y0. Since
-# 805c2dcf (uhdm2rtlil#1964) checkrtl's rule cdc takes the mux clock as
-# synchronous to its inputs; rules cdcdup, reconv and rstsync still make it
-# a domain of its own, asynchronous to clk125. So they report the crossings
-# between clk125 and pipe_clk, which Vivado times as synchronous paths; the
-# synchronizers there (drp_done_r1, ...) add latency only. Each waiver names
-# the signals and the two clocks
-checkrtl ^src/pcie/init_ctrl\.sv:[0-9]+: 'u_pcie\.u_phy_top\.u_gtp_wrapper\.u_init_ctrl\.drp_done_r1( \[[0-3]\])?' cdcdup/duplicate: [^ ]+ is synchronized into clock \{u_pcie\.u_clk_rst_gen\.clk_250mhz, u_pcie\.u_clk_rst_gen\.clk_125mhz\} in 2 places
-checkrtl ^src/pcie/init_ctrl\.sv:[0-9]+: 'u_pcie\.u_phy_top\.u_gtp_wrapper\.u_init_ctrl\.state \[[0-9:]+\]' reconv/reconvergence: register combines [0-9]+ signals that were synchronized separately from clock clk_125mhz_x0y0 \(u_pcie\.u_clk_rst_gen\.clk_125mhz\) into clock \{u_pcie\.u_clk_rst_gen\.clk_250mhz, u_pcie\.u_clk_rst_gen\.clk_125mhz\}
-# the same two clocks, as a reset: pipe_rst_n (released on pipe_clk) holds
-# init_ctrl's clk125 side; its release is a timed path of synchronous clocks
+# e5d9d06f checkrtl's rules cdc, cdcdup and reconv take the mux clock as
+# synchronous to its inputs (uhdm2rtlil#1964, #2001); rule rstsync still
+# makes it a domain of its own, asynchronous to clk125 (uhdm2rtlil#2236).
+# pipe_rst_n (released on pipe_clk) holds init_ctrl's clk125 side; its
+# release is a timed path of synchronous clocks
 checkrtl ^src/pcie/init_ctrl\.sv:[0-9]+: 'u_pcie\.u_phy_top\.u_gtp_wrapper\.u_init_ctrl\.drp_clk_rst_r1' rstsync/unsynchronized: asynchronous reset \{u_pcie\.clk_mmcm_lock, perst_n\} is generated in clock \{u_pcie\.u_clk_rst_gen\.clk_250mhz, u_pcie\.u_clk_rst_gen\.clk_125mhz\} and resets 2 flip-flop bits of clock clk_125mhz_x0y0 \(u_pcie\.u_clk_rst_gen\.clk_125mhz\)
-# rule sdc: the false path to u_pipe_clk/S0 (a BUFGCTRL select may change at
-# any time, UG472; a late one only delays the switch). It is right even
-# though pipe_clk_sel comes from a clock of one family with the mux's I0, so
-# the model's first select flop (s0_m) captures nothing from another clock
-# (uhdm2rtlil#1990)
-checkrtl ^checkrtl_models/BUFGCTRL\.sv:[0-9.-]+: 'u_pcie\.u_clk_rst_gen\.u_pipe_clk\.s0_m' sdc/broad_cut: set_false_path -to u_pcie/u_clk_rst_gen/u_pipe_clk/S0 \(checkrtl\.sdc:[0-9]+\) ends on 1 register of 1
 # rule sdc: refclk (refclk_p, 100 MHz) clocks the GTP's PLL0 only, a hard
 # block; the design's flops run on the clocks the MMCM makes from TXOUTCLK.
 # Vivado needs the clock to time the GT

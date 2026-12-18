@@ -40,12 +40,12 @@ Validated versions. "Board": bitstream tested on hardware; "builds": completes, 
 | PeakRDL | 1.5.0 (3) | CSR RTL, headers, docs | generates |
 | xPack RISC-V GCC | 15.2.0-1 | firmware | board |
 | GCC, host | 10+ (4) | co-sim (VProc, pcievhost) | runs |
-| Verilator | 5.055 (devel, master `v5.054-550-g7d00ea0d`, 2026-12-06; CI builds the same) | `run-lint.sh`, `run-lintcrux.sh` | checks |
+| Verilator | 5.055 (devel, master `v5.054-659-g929d7281`, 2026-12-17; CI builds the same) | `run-lint.sh`, `run-lintcrux.sh` | checks |
 | JanusHDL | 0.22.0 | co-sim of the RC model (`make SIM=janushdl RC=model run`); free, closed source | runs: `PHY=none` x1 and x4, `PHY=core` x1 pass |
 | Verible | v0.0-4302-gc6b29d62 | `run-format.sh`, `run-lint.sh`, `run-lintcrux.sh` | formats, checks |
-| checkrtl (Yosys plugin, chipsalliance/uhdm2rtlil) | `805c2dcf` (2026-12-10), built for the Yosys in use; CI builds the same for OSS CAD Suite 2026-12-09 | `run-lint.sh` checkrtl phase: clock and reset crossings, the clocks against the XDC | checks |
-| LintCrux CLI | 1.2.0 (free), with svlint v0.9.5 and slang from OSS CAD Suite 2026-12-09 | [`run-lintcrux.sh`](lintcrux_build/run-lintcrux.sh): Verilator, Verible, slang and svlint in one run, gated by an empty baseline (`lintcrux.yml`, SARIF to code scanning) | checks |
-| ABC (`yosys-abc`) | 1.01, in the OSS CAD Suite's Yosys 0.71+220 (`0717fcba`) | formal: the eduBOS5 multicycle miter, bounded runs (`bmc3`); the proof itself is Yosys `sat`, k-induction | checks |
+| checkrtl (Yosys plugin, chipsalliance/uhdm2rtlil) | `e5d9d06f` (2026-12-11), built for the Yosys in use; CI builds the same for OSS CAD Suite 2026-12-17 | `run-lint.sh` checkrtl phase: clock and reset crossings, the clocks against the XDC | checks |
+| LintCrux CLI | 1.2.0 (free), with svlint v0.9.5 and slang from OSS CAD Suite 2026-12-17 | [`run-lintcrux.sh`](lintcrux_build/run-lintcrux.sh): Verilator, Verible, slang and svlint in one run, gated by an empty baseline (`lintcrux.yml`, SARIF to code scanning) | checks |
+| ABC (`yosys-abc`) | 1.01, in the OSS CAD Suite's Yosys 0.72+25 (`6655329b`) | formal: the eduBOS5 multicycle miter, bounded runs (`bmc3`); the proof itself is Yosys `sat`, k-induction | checks |
 | SymbiYosys (`sby`) | v0.69 | formal: riscv-formal on eduBOS5, with ABC `bmc3` | checks |
 | Z3 | 5.3.1 (pip `z3-solver`) | formal: replays a riscv-formal failure | runs |
 | WaveCrux Pro | 1.1.1 | waveforms, RISC-V decoding (built in) | runs |

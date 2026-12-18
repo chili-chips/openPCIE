@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 #
 # RTL lint gate: 4.build/hw_build.openXC7/run-lint.sh: eduBOS5 (the default) x4
-# and x1, and PicoRV32 x4; phases tags, verilator, yosys, reset, ram, iob,
+# and x1, and PicoRV32 x4; phases tags, verilator, yosys, reset, init, ram, iob,
 # checkrtl and slang. The cdc, check-timing and methodology phases need Vivado; the verible
-# phase is gated in verible.yml. Tools: OSS CAD Suite 2026-12-09 for Yosys
+# phase is gated in verible.yml. Tools: OSS CAD Suite 2026-12-17 for Yosys
 # with the yosys-slang plugin (the Yosys of the local runs too), and
 # Verilator built from master at VERILATOR_REV (cached), the revision of the
 # local runs (4.build/README.md, Tool versions), as its newer checks are not
@@ -19,10 +19,10 @@ on:
   pull_request:
 
 env:
-  VERILATOR_REV: v5.054-550-g7d00ea0d   # git describe; built from its hash
-  VERILATOR_SHA: 7d00ea0d
-  CHECKRTL_SHA: 805c2dcf                # chipsalliance/uhdm2rtlil, 2026-12-10
-  OSS_CAD_SUITE_VERSION: '2026-12-09'
+  VERILATOR_REV: v5.054-659-g929d7281   # git describe; built from its hash
+  VERILATOR_SHA: 929d7281
+  CHECKRTL_SHA: e5d9d06f                # chipsalliance/uhdm2rtlil, 2026-12-11
+  OSS_CAD_SUITE_VERSION: '2026-12-17'
 
 jobs:
   run-lint:
@@ -106,7 +106,7 @@ jobs:
         env:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/x4
-        run: bash 4.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset ram iob checkrtl slang
+        run: bash 4.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset init ram iob checkrtl slang
 
       - name: run-lint (x1)
         if: always()
@@ -114,7 +114,7 @@ jobs:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/x1
           LANES: 1
-        run: bash 4.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset ram iob checkrtl slang
+        run: bash 4.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset init ram iob checkrtl slang
 
       - name: run-lint (x4, PicoRV32)
         if: always()
@@ -122,7 +122,7 @@ jobs:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/x4.picorv32
           CPU: picorv32
-        run: bash 4.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset ram iob checkrtl slang
+        run: bash 4.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset init ram iob checkrtl slang
 
       - name: Keep the lint reports
         if: always()
