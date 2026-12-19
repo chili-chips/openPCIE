@@ -140,16 +140,6 @@ methodology ^LUTAR-1 Warning: LUT cell u_pcie/u_clk_rst_gen/u_rst_sync0_i_1, .* 
 methodology ^SYNTH-6 Warning: The timing for the instance u_soc/(ram_reg_[0-9]+|rx_pl_reg|tx_pl_reg), implemented as a RAM block
 
 # ---- checkrtl (added 2026-12-08, with the phase) ----
-# The PIPE clock: pipe_clk (BUFGCTRL u_pipe_clk of the MMCM's CLKOUT0 and
-# CLKOUT1) and clk125 (CLKOUT0) come from one MMCM, so they are synchronous,
-# and the XDC times them so: its generated clocks on u_pipe_clk/O come from
-# I0 and I1, and no clock group sets them apart from clk_125mhz_x0y0. Since
-# e5d9d06f checkrtl's rules cdc, cdcdup and reconv take the mux clock as
-# synchronous to its inputs (uhdm2rtlil#1964, #2001); rule rstsync still
-# makes it a domain of its own, asynchronous to clk125 (uhdm2rtlil#2236).
-# pipe_rst_n (released on pipe_clk) holds init_ctrl's clk125 side; its
-# release is a timed path of synchronous clocks
-checkrtl ^src/pcie/init_ctrl\.sv:[0-9]+: 'u_pcie\.u_phy_top\.u_gtp_wrapper\.u_init_ctrl\.drp_clk_rst_r1' rstsync/unsynchronized: asynchronous reset \{u_pcie\.clk_mmcm_lock, perst_n\} is generated in clock \{u_pcie\.u_clk_rst_gen\.clk_250mhz, u_pcie\.u_clk_rst_gen\.clk_125mhz\} and resets 2 flip-flop bits of clock clk_125mhz_x0y0 \(u_pcie\.u_clk_rst_gen\.clk_125mhz\)
 # rule sdc: refclk (refclk_p, 100 MHz) clocks the GTP's PLL0 only, a hard
 # block; the design's flops run on the clocks the MMCM makes from TXOUTCLK.
 # Vivado needs the clock to time the GT
