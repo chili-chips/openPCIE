@@ -45,7 +45,6 @@ module ocp_ep
   logic [2:0] rx_status;
 
   assign pipe_mac.pclk       = pclk;
-  assign pipe_mac.rx_buf_err = 1'b0;
   assign pipe_mac.rx_status  = rx_status_e'(rx_status);
 
   pipe_phy_core #(
