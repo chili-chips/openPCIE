@@ -5,8 +5,8 @@
 # Accepted lint findings, read by run-lint.sh.
 #
 # One waiver per line:  <phase> <regex>
-#   <phase>  tags | verilator | yosys | reset | init | ram | iob | checkrtl | slang | verible |
-#            cdc | check-timing | methodology
+#   <phase>  tags | verilator | yosys | reset | init | ram | iob | strobe | checkrtl | slang |
+#            verible | cdc | check-timing | methodology
 #   <regex>  extended regex (grep -E), matched against one finding line as it
 #            appears in <phase>.all of a run-lint.sh work directory
 # A finding that matches is waived. Put the reason on a comment line above it.
@@ -157,3 +157,6 @@ checkrtl ^src/picorv32_pcpi_div\.sv:[0-9]+: 'u_soc\.cpu\.g_enable_div\.pcpi_div\
 # in every clock, also during the reset, which clears the PC; the reset
 # (core_rst_n) is released on clk, so the first fetch has the word
 checkrtl ^src/soc_top\.sv:[0-9]+: 'u_soc\.imem_rdat \[[0-9:]+\]' xctrl/unreset_control:
+
+# eduBOS5 core copy: mul_ce/div_ce marked TBD in eduBOS5 (master); remove when eduBOS5 flops them
+strobe ^src/CPU\.eduBOS5/edubos5\.sv:[0-9]+: '(mul_ce|div_ce)' clock enable: driven by
