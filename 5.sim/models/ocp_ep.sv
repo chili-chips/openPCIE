@@ -77,6 +77,10 @@ module ocp_ep
       .host_tx      (host_tx)
   );
 
+  // pcie_top's DMA user streams: tied off (oCP 5.sim/models/ep_dma_tieoff.sv)
+  axis_if #(.DATA_W (64)) dma_src ();
+  axis_if #(.DATA_W (64)) dma_snk ();
+
   pcie_top u_dut (
       .clk_brd    (clk_brd),
       .perst_n    (perst_n),
@@ -85,7 +89,15 @@ module ocp_ep
       .rst_pipe_n (),
       .clk_aon    (),
       .dll_up     (dll_up),
-      .fw_pass    (fw_pass)
+      .fw_pass    (fw_pass),
+      .core_rst_n (),
+      .dma_src    (dma_src),
+      .dma_snk    (dma_snk)
+  );
+
+  ep_dma_tieoff u_dma_tieoff (
+      .dma_src (dma_src),
+      .dma_snk (dma_snk)
   );
 
   // The EP's firmware over the RC's, which soc_top read at time 0
