@@ -606,4 +606,21 @@ Our repo may contain elements of work facilitated by the modern GenAI tools <img
 In the end, it is us, the human devs, who are fully responsible for any shortfalls you may uncover while tapping into repo resources.
 
 --------------------
+
+### How to cite
+
+If this repo helps your work, please cite it:
+
+> Chili.CHIPS (2026). *openPCIE: an open-source PCIe backplane and RTL*. https://github.com/chili-chips/openPCIE
+
+```bibtex
+@software{openpcie,
+  author = {{Chili.CHIPS}},
+  title  = {openPCIE: an open-source PCIe backplane and RTL},
+  year   = {2026},
+  url    = {https://github.com/chili-chips/openPCIE}
+}
+```
+
+--------------------
 #### End-of-Document
