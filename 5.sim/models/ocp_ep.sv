@@ -81,6 +81,22 @@ module ocp_ep
   axis_if #(.DATA_W (64)) dma_src ();
   axis_if #(.DATA_W (64)) dma_snk ();
 
+  // BAR0's user logic, outside pcie_top: a tie-off, as oCP's tb.sv has it
+  // without SOC_USER_MODEL. Every request ends at once, reads give 0
+  logic ep_pclk;        // PCLK from pcie_top
+  logic ep_core_rst_n;  // the core's reset, PCLK
+
+  soc_if bar0_soc (
+      .arst_n (ep_core_rst_n),
+      .clk    (ep_pclk)
+  );
+
+  assign bar0_soc.rdy  = 1'b1;
+  assign bar0_soc.rdat = '0;
+
+  logic  unused_bar0;  // the requests, not used by the tie-off
+  assign unused_bar0 = ^{bar0_soc.vld, bar0_soc.addr, bar0_soc.we, bar0_soc.wdat};
+
   pcie_top u_dut (
       .clk_brd    (clk_brd),
       .perst_n    (perst_n),
@@ -90,7 +106,9 @@ module ocp_ep
       .clk_aon    (),
       .dll_up     (dll_up),
       .fw_pass    (fw_pass),
-      .core_rst_n (),
+      .pclk       (ep_pclk),
+      .core_rst_n (ep_core_rst_n),
+      .bar0_soc   (bar0_soc),
       .dma_src    (dma_src),
       .dma_snk    (dma_snk)
   );
