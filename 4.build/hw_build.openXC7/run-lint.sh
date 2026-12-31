@@ -69,6 +69,9 @@
 #                                             Gen1 at x4, Gen2 at x1)
 #         CPU=picorv32 bash run-lint.sh       lint the PicoRV32 build (default edubos5;
 #                                             edubos5_3stg: 3-stage pipeline)
+#         LANES=1 INTEROP=1 bash run-lint.sh  lint the interop build (Vivado's ::interop):
+#                                             RC_HOST_MEM, fpgacapZero (FCAPZ=1), x1 Gen1
+#                                             on the connector's lane 0
 #
 # A phase whose tool is not found is skipped. Source ../set-env.sh first; the
 # cdc, check-timing and methodology phases need Vivado. The tool commands can be overridden: VERILATOR, YOSYS
@@ -137,10 +140,25 @@ case $CPU in
   edubos5_3stg) OTHER_CPU=picorv32; CPU_DEF=SOC_EDUBOS5_3STG ;;
   *) echo "CPU must be picorv32, edubos5 or edubos5_3stg, got \"$CPU\""; exit 1 ;;
 esac
+# INTEROP=1: RC_HOST_MEM (the host memory, the Root Port setup) and FCAPZ=1,
+# whose JTAG window it uses; Gen1 unless GEN says otherwise
+INTEROP=${INTEROP:-0}
+case $INTEROP in
+  0) ;;
+  1) [ "$LANES" = 1 ] || { echo "INTEROP=1 needs LANES=1"; exit 1; }
+     GEN=${GEN:-1}; CPU_DEF="$CPU_DEF RC_HOST_MEM" ;;
+  *) echo "INTEROP must be 0 or 1, got \"$INTEROP\""; exit 1 ;;
+esac
 VL_DEFS=""; SL_DEFS=""; VIV_DEFS=""
 for d in $CPU_DEF; do
   VL_DEFS="$VL_DEFS -D$d"; SL_DEFS="$SL_DEFS -D $d"; VIV_DEFS="$VIV_DEFS -verilog_define $d"
 done
+if [ $INTEROP = 1 ]; then
+  # fpgacapZero's files carry a `timescale, ours take it from the command line
+  VL_DEFS="$VL_DEFS -GFCAPZ=1 -Isrc/fpgacapZero --timescale 1ns/10ps"
+  SL_DEFS="$SL_DEFS -G FCAPZ=1 -I src/fpgacapZero"
+  VIV_DEFS="$VIV_DEFS -generic FCAPZ=1 -include_dirs src/fpgacapZero"
+fi
 WAIVERS=${LINT_WAIVERS:-$HERE/run-lint-waivers.txt}
 
 PHASES=${*:-tags verilator yosys reset init ram iob strobe checkrtl slang verible cdc check-timing methodology}
@@ -168,7 +186,10 @@ cp -r "$SRC/src" "$SRC/xdc" "$W/"
 cp "$CSR/csr_pkg.sv" "$CSR/csr.sv" "$HERE/unimacro_shim.v" "$W/"
 cp "$HERE/../sw_build/firmware.hex" "$W/"
 LANE_XDC=$([ "$LANES" = 4 ] && echo x4g1g2 || echo x1g2)   # one x4 file for Gen1 and Gen2
+[ $INTEROP = 1 ] && LANE_XDC=x1.lane0   # the interop build's lane
 cp "$SRC/../2.RC-direct.opensource/xdc/RC-direct.$LANE_XDC.AcornCLE-215P.xdc" "$W/xdc/"
+# fcapz.xdc: the JTAG clock, there only with FCAPZ=1
+[ $INTEROP = 1 ] || rm -f "$W/xdc/fcapz.xdc"
 cd "$W"
 
 P=src/pcie
@@ -176,12 +197,15 @@ P=src/pcie
 # top), on one line: Yosys scripts take them
 rel() { sed -e "s#^$SRC/##" -e "s#^$CSR/##" | tr '\n' ' ' | sed 's/ $//'; }
 SV=$(design_rtl "$RTL" $CPU | rel)
+OWN_SV=$SV   # Verible: our RTL only, not the vendored fpgacapZero
+[ $INTEROP = 0 ] || SV="$(fcapz_rtl "$RTL" | rel) $SV"
 OTHER_CPU_SV=$(cpu_rtl "$RTL" $OTHER_CPU | rel)
 EDUBOS5_SV=$(cpu_rtl "$RTL" edubos5 | rel)
 [ -n "$SV" ] && [ -n "$OTHER_CPU_SV" ] && [ -n "$EDUBOS5_SV" ] ||
   { echo "run-lint.sh: the design's file lists do not render (see above)"; exit 2; }
 SHIMS="unimacro_shim.v"
 PRIMS="PCIE_2_1 GTPE2_CHANNEL GTPE2_COMMON MMCME2_ADV IBUFDS_GTE2 BUFG BUFGCTRL FDCE RAMB36E1 DSP48E1"
+[ $INTEROP = 0 ] || PRIMS="$PRIMS BSCANE2"   # fpgacapZero's JTAG port
 
 have() { command -v "$1" >/dev/null 2>&1; }
 declare -A RESULT
@@ -348,6 +372,7 @@ run_verilator() {
 `verilator_config
 lint_off -file "*bb.sv"
 lint_off -file "*_shim.v"
+lint_off -file "*fpgacapZero/*"
 EOF
   "$VERILATOR" --lint-only -Wall -Wno-fatal --top-module $TOP -DSYN_YOSYS_BUG -DPCIE_LANES=$LANES ${GEN:+-DPCIE_GEN=$GEN} $VL_DEFS \
     -Isrc -I$P waive.vlt bb.sv $SV $SHIMS > verilator.log 2>&1
@@ -592,7 +617,7 @@ run_slang() {
 run_verible() {
   have "$VERIBLE" || { skip verible "$VERIBLE not found"; return; }
   cp "$HERE/run-lint.verible" .
-  "$VERIBLE" --rules_config=run-lint.verible $SV > verible.log 2>&1
+  "$VERIBLE" --rules_config=run-lint.verible $OWN_SV > verible.log 2>&1
   local rc=$?
   [ $rc -le 1 ] || { failed verible "exit $rc"; return; }
   found verible < <(grep -E ':[0-9]+:[0-9]+' verible.log)
@@ -659,7 +684,7 @@ for ph in $PHASES; do
   echo "== $ph"; run_${ph//-/_}  # names checked at start-up
 done
 
-echo; echo "== summary  (x$LANES${GEN:+ Gen$GEN}${LINT_WORK:+, $W})"
+echo; echo "== summary  (x$LANES${GEN:+ Gen$GEN}$([ $INTEROP = 1 ] && echo ", interop")${LINT_WORK:+, $W})"
 FAIL=0
 for ph in $PHASES; do
   printf '  %-14s %s\n' "$ph" "${RESULT[$ph]}"

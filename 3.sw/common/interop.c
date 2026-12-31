@@ -42,6 +42,9 @@
 
 #include "interop.h"
 
+// ---- The endpoint's BAR0 registers ------------------------------------------
+// LitePCIe's: bus errors, the DMA Writer (EP to host), the DMA Reader (host to
+// EP) and the loopback. Each engine runs a table of buffers (DMA_TABLE_WE)
 #define EP_BUS_ERRORS    0x8008u
 #define EP_DMA_WRITER    0xC000u
 #define EP_DMA_READER    0xC020u
@@ -56,6 +59,7 @@
 #define DMA_NO_LAST      (1u << 25)
 #define EP_DMA_LOOPBACK  0xC040u
 
+// The DMA's test: a frame generator for the Writer, a checker for the Reader
 #define FT_ID            0xC800u
 #define FT_ID_VALUE      0x46540002u
 #define FT_CTRL          0xC804u
@@ -74,6 +78,7 @@
 #define FT_BUFS          0xC838u
 #define FT_BERRS         0xC83Cu
 
+// The tap: the picture modes' bytes leave the endpoint here, at a cable's pace
 #define EP_TAP           0xCC00u
 #define EP_TAP_ID        0x5031u
 #define EP_TAP_ON        0x8000u
@@ -82,6 +87,7 @@
 #define EP_TAP_DATA      0xCE00u
 #define EP_TAP_BYTES     0x8000u
 
+// One DMA run: INTEROP_DMA_BUFS buffers of frames, 160 x 120, with an 8-DW head
 #define FRAME_W          160u
 #define FRAME_H          120u
 #define FRAME_WORDS      (8u + FRAME_W * FRAME_H / 4u)
@@ -92,10 +98,22 @@
 #define RUN_LIMIT        US2WAIT(50000)
 #define PIC_LIMIT        US2WAIT(4000000)
 
+// The control run: one bit flipped in host memory, at this byte offset
+#define CTL_FLIP_OFF     800u
+#define CTL_FLIP_BIT     0x00000010u
+
+// Config space: Device Control in the PCIe Capability, MPS [7:5] and MRRS
+// [14:12]; the endpoint's link counters at A4h; Memory Space and Bus Master
 #define CFG_DEV_CTL      0x08u
+#define DEV_CTL_MPS      0x00E0u
+#define DEV_CTL_MPS_256  0x0020u
+#define DEV_CTL_MPS_SH   5u
+#define DEV_CTL_MRRS     0x7000u
+#define DEV_CTL_MRRS_512 0x2000u
 #define CFG_EP_CNT0      0xA4u
 #define CMD_MEM_BME      0x00000006u
 
+// ---- The report, in the last 4 KB of the host memory (interop.h) ------------
 static uint32_t ep;
 static uint32_t rep_off;
 
@@ -120,6 +138,7 @@ static void rep_add64(uint32_t i, uint32_t v) {
     }
 }
 
+// ---- The endpoint: its registers, and its PCIe Capability --------------------
 static void ep_wr(uint32_t reg, uint32_t v) {
     pcie_mem_write(ep + reg, bswap32(v));
 }
@@ -145,6 +164,7 @@ static uint32_t find_pcie_cap(void) {
 }
 
 #ifndef INTEROP_LIVE
+// ---- 1. PIO: pcie_perf_test() runs in one BAR, the clocks added up -----------
 static int pio_runs(uint32_t r, uint32_t base) {
     uint32_t v[PERF_REPORT_DW];
 
@@ -171,6 +191,7 @@ static int pio_runs(uint32_t r, uint32_t base) {
 }
 #endif
 
+// ---- DMA engines: a table of buffers, no MSI; a run ends at a byte count ----
 static void dma_stop(uint32_t eng) {
     ep_wr(eng + DMA_LOOP_PROG_N, 0);
     ep_wr(eng + DMA_FLUSH, 1);
@@ -190,10 +211,11 @@ static void dma_arm(uint32_t eng, uint32_t addr, uint32_t bufs, uint32_t len) {
     }
 }
 
-static int run_wait(uint32_t cnt_reg, uint32_t bytes, uint32_t limit) {
+// Until the host memory's DW counter (HM_WR_DWS or HM_RD_DWS) shows the run's bytes
+static int run_wait(volatile uint32_t *cnt, uint32_t bytes, uint32_t limit) {
     uint32_t t = rdcycle();
 
-    while (HM_REG(cnt_reg) != bytes / 4) {
+    while (*cnt != bytes / 4) {
         if (rdcycle() - t > limit) {
             return -1;
         }
@@ -202,6 +224,7 @@ static int run_wait(uint32_t cnt_reg, uint32_t bytes, uint32_t limit) {
 }
 
 #ifndef INTEROP_LIVE
+// ---- 2-4. DMA: the generator writes, the checker reads back ------------------
 static int run_write(uint32_t ctrl) {
     int bad;
 
@@ -209,7 +232,7 @@ static int run_write(uint32_t ctrl) {
     ep_wr(EP_DMA_WRITER + DMA_ENABLE, 1);
     (void)ep_rd(FT_ID);
     ep_wr(FT_CTRL, ctrl | FT_CTRL_GEN);
-    bad = run_wait(0x10, RUN_BYTES, RUN_LIMIT);
+    bad = run_wait(&HM_WR_DWS, RUN_BYTES, RUN_LIMIT);
     ep_wr(FT_CTRL, ctrl);
     dma_stop(EP_DMA_WRITER);
     return bad;
@@ -222,7 +245,7 @@ static int run_read(uint32_t ctrl) {
     dma_arm(EP_DMA_READER, HM_BASE, INTEROP_DMA_BUFS, DMA_BUF_BYTES);
     ep_wr(FT_CTRL, ctrl | FT_CTRL_CHK);
     ep_wr(EP_DMA_READER + DMA_ENABLE, 1);
-    bad = run_wait(0x20, RUN_BYTES, RUN_LIMIT);
+    bad = run_wait(&HM_RD_DWS, RUN_BYTES, RUN_LIMIT);
     t = rdcycle();
     while (ep_rd(EP_DMA_READER + DMA_LOOP_STATUS) != INTEROP_DMA_BUFS) {
         if (rdcycle() - t > RUN_LIMIT) {
@@ -240,6 +263,7 @@ static uint32_t sum_bytes(uint32_t v) {
     return (v & 0xFF) + ((v >> 8) & 0xFF) + ((v >> 16) & 0xFF) + (v >> 24);
 }
 
+// Rounds at one MPS, then the control run: the checker must find the one flip
 static void dma_rounds(uint32_t d, uint32_t rounds) {
     for (uint32_t n = 0; n < rounds; n++) {
         uint32_t ctrl  = FT_CTRL_SCENE(n % SCENES) | FT_CTRL_OVERLAY | FT_CTRL_BUFW;
@@ -266,7 +290,7 @@ static void dma_rounds(uint32_t d, uint32_t rounds) {
     }
 
     HM_CTRL = (HM_CTRL & HM_CTRL_CPL256) | HM_CTRL_CLR;
-    HM_DW(800) ^= 0x00000010u;
+    HM_DW(CTL_FLIP_OFF) ^= CTL_FLIP_BIT;
     (void)run_read(FT_CTRL_SCENE((rounds - 1) % SCENES) | FT_CTRL_OVERLAY | FT_CTRL_BUFW);
     rep(d + REP_D_CTL_PIX, ep_rd(FT_PIX));
     rep(d + REP_D_CTL_SUM, ep_rd(FT_ERRS) >> 24);
@@ -282,6 +306,7 @@ static int dma_ok(uint32_t d, uint32_t rounds) {
         && rep_get(d + REP_D_CTL_SUM) == 1;
 }
 
+// MPS 128, then 256, MRRS 512 both times; the host memory's CplDs follow MPS
 static uint32_t dma_all(void) {
     uint32_t cap    = find_pcie_cap();
     uint32_t rounds = HM_ARG & 0x00FFFFFFu;
@@ -309,7 +334,8 @@ static uint32_t dma_all(void) {
         uint32_t ctl = cfg_read32_checked(1, 0, cap + CFG_DEV_CTL) & 0x0000FFFFu;
 
         rep(REP_STAGE, STAGE_DMA + m);
-        cfg_write32(1, 0, cap + CFG_DEV_CTL, (ctl & ~0x70E0u) | 0x2000u | (m << 5));
+        cfg_write32(1, 0, cap + CFG_DEV_CTL,
+                    (ctl & ~(DEV_CTL_MRRS | DEV_CTL_MPS)) | DEV_CTL_MRRS_512 | (m << DEV_CTL_MPS_SH));
         HM_CTRL = m ? HM_CTRL_CPL256 : 0;
         rep(d + REP_D_MPS, 128u << m);
         rep(d + REP_D_BYTES, RUN_BYTES);
@@ -322,6 +348,8 @@ static uint32_t dma_all(void) {
 }
 #endif
 
+// ---- Picture mode: the JTAG host's data, moved by DMA or PIO -----------------
+// The arg word, read until it holds still: JTAG may change it mid-read
 static uint32_t pic_arg(void) {
     uint32_t a = HM_ARG;
     uint32_t b;
@@ -332,6 +360,7 @@ static uint32_t pic_arg(void) {
     return a;
 }
 
+// The tap's state, once it holds at most max bytes, or after PIC_LIMIT
 static uint32_t pic_tap(uint32_t max) {
     uint32_t t = rdcycle();
     uint32_t v;
@@ -388,7 +417,7 @@ static uint32_t pic_dma(uint32_t src, uint32_t bufs, uint32_t len) {
     (void)ep_rd(EP_DMA_LOOPBACK);
     t = rdcycle();
     ep_wr(EP_DMA_READER + DMA_ENABLE, 1);
-    if (run_wait(0x10, bufs * len, PIC_LIMIT) != 0) {
+    if (run_wait(&HM_WR_DWS, bufs * len, PIC_LIMIT) != 0) {
         bad = PIC_E_STALL;
     }
     rep(REP_PIC + REP_G_CLKS, rdcycle() - t);
@@ -444,6 +473,7 @@ static uint32_t pic_send(uint32_t bufs, uint32_t by) {
 }
 
 #ifdef INTEROP_LIVE
+// ---- Live mode: the CPU draws a scene, the DMA fetches it (3.sw/README.md) ----
 typedef volatile uint16_t hw_t;
 
 static uint32_t live_span(const uint16_t *in, uint16_t *out, uint32_t n,
@@ -640,7 +670,8 @@ static void __attribute__((noreturn)) pic_run(void) {
     uint32_t seq = 0;
 
     cfg_write32(1, 0, CFG_COMMAND, CMD_MEM_BME);
-    cfg_write32(1, 0, cap + CFG_DEV_CTL, (ctl & ~0x70E0u) | 0x2020u);
+    cfg_write32(1, 0, cap + CFG_DEV_CTL,
+                (ctl & ~(DEV_CTL_MRRS | DEV_CTL_MPS)) | DEV_CTL_MRRS_512 | DEV_CTL_MPS_256);
     ep_wr(FT_CTRL, 0);
     rep(REP_STAGE, STAGE_PICTURE);
 
@@ -665,6 +696,7 @@ static void __attribute__((noreturn)) pic_run(void) {
     }
 }
 
+// ---- The test: the report's head, then PIO, DMA and the result --------------
 int interop_test(uint32_t bar0, uint32_t bar2) {
     uint32_t id  = HM_ID;
     uint32_t bad = 0;
@@ -698,8 +730,9 @@ int interop_test(uint32_t bar0, uint32_t bar2) {
         pic_run();
     }
 
+    // No BAR2 in the window (bar2 0): Burst PIO is missing, and PIO fails
     rep(REP_STAGE, STAGE_PIO);
-    if (pio_runs(REP_BAR0, bar0) != 0 || (bar2 != 0 && pio_runs(REP_BAR2, bar2) != 0)) {
+    if (pio_runs(REP_BAR0, bar0) != 0 || bar2 == 0 || pio_runs(REP_BAR2, bar2) != 0) {
         bad |= REP_E_PIO;
     }
     bad |= dma_all();

@@ -9,12 +9,16 @@
 #     object at random), RC-switched must build. A difference is a stale image
 #   - build both variants at -O0 and -O2 too (scratch folders); all fit the
 #     8 KB RAM. Sizes in the log
+#   - build the interop test (INTEROP=1) and its live demo (INTEROP=1 LIVE=1),
+#     scratch; sizes in the log
 #   - firmware QA: every SOC test (5.sim/soc/run-soc.sh all, Verilator) at
 #     the default FW_OPT, -O2 and -O0. Each must pass at every level: a
 #     missing volatile, a timing assumption or undefined behaviour shows up
 #     as a different result at another -O level
 #   - eduBOS5's halt bench (run-halt.sh, Verilator): needs no firmware, sits
 #     here for the Verilator build
+#   - the host-memory bench (5.sim/host_mem/run-host-mem.sh, Verilator), the
+#     same: no firmware
 # Verilator: built from master at VERILATOR_REV, as in lint.yml (same cache).
 
 name: firmware
@@ -130,3 +134,19 @@ jobs:
       - name: eduBOS5 halt bench
         if: ${{ !cancelled() }}
         run: bash 2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-halt.sh
+
+      - name: Interop test and live demo (scratch)
+        if: ${{ !cancelled() }}
+        run: |
+          for l in 0 1; do
+            d=$RUNNER_TEMP/fw-interop$l
+            make -s -C 4.build/sw_build VARIANT=direct PIO_BURST=1 COUNTERS=1 INTEROP=1 LIVE=$l OUT="$d"
+            echo "INTEROP=1 LIVE=$l:"
+            riscv-none-elf-size "$d/firmware.elf"
+          done
+
+      - name: Host-memory bench
+        if: ${{ !cancelled() }}
+        env:
+          HM_BUILD: ${{ runner.temp }}/host_mem
+        run: bash 5.sim/host_mem/run-host-mem.sh

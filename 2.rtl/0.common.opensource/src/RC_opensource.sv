@@ -159,11 +159,23 @@ module RC_opensource
       logic        NC_trigger_out;  // the ELA's unused outputs
       logic        NC_armed_out;
 `ifdef RC_HOST_MEM
+      // The JTAG window (2.rtl/README.md). PASS from a flop: fcapz's
+      // synchronizer must not see the comparator's glitches
       logic [71:0] eio_in;
       logic [63:0] eio_out;
       logic [ 6:0] NC_eio_out;
+      logic        eio_pass;
 
-      assign eio_in     = {fw_pass, trn_link_up, pl_ltssm_state, fw_result, dbg_data};
+      always_ff @(posedge user_clk or negedge core_rst_n) begin
+        if (!core_rst_n) begin
+          eio_pass <= 1'b0;
+        end
+        else begin
+          eio_pass <= fw_pass;
+        end
+      end
+
+      assign eio_in     = {eio_pass, trn_link_up, pl_ltssm_state, fw_result, dbg_data};
       assign dbg_addr   = {8'h00, eio_out[23:0]};
       assign NC_eio_out = eio_out[30:24];
       assign dbg_rst    = eio_out[31];

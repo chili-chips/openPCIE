@@ -101,12 +101,14 @@ int main(void) {
 
     // The same in BAR2, when the endpoint has a memory BAR2 placed in the
     // window: openCologne-PCIE's Burst PIO, served in hardware, next to its
-    // BAR0 (PLUS_BAR2_BURSTPIO; 64-bit, as it is prefetchable). A BAR2 that
-    // did not fit (the pcieVHost endpoint's) is parked above 4 GB, its lower
-    // half 0, and left out
-    uint32_t bar2 = cfg_read32_checked(1, 0, CFG_BAR0 + 8);
+    // BAR0 (PLUS_BAR2_BURSTPIO; 64-bit, as it is prefetchable). A 64-bit
+    // BAR2 counts only below 4 GB: its upper DW, BAR3, must be 0. One that
+    // did not fit (the pcieVHost endpoint's) is parked above 4 GB and left out
+    uint32_t bar2    = cfg_read32_checked(1, 0, CFG_BAR0 + 8);
+    uint32_t bar2_hi = ((bar2 & 0x7) == 0x4) ? cfg_read32_checked(1, 0, CFG_BAR0 + 12) : 0;
 
-    bar2 = ((bar2 & 0x1) == 0 && (bar2 & 0xFFFFFFF0) >= WINDOW_BASE) ? bar2 & 0xFFFFFFF0 : 0;
+    bar2 = ((bar2 & 0x1) == 0 && bar2_hi == 0 && (bar2 & 0xFFFFFFF0) >= WINDOW_BASE) ?
+        bar2 & 0xFFFFFFF0 : 0;
     if (bar2 != 0) {
         if (pcie_burst_test(bar2 + 0x40) != 0 || pcie_perf_test(bar2) != 0) {
             halt(RESULT_BURST_FAILED);

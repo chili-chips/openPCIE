@@ -65,16 +65,19 @@ module host_mem
     output logic [      31:0] dbg_data
 );
 
+  // DW address of the memory, and of each bank: even DWs in one, odd in the other
   localparam int DW_AW = MEM_AW - 2;
   localparam int BK_AW = DW_AW - 1;
 
   typedef logic [DW_AW-1:0] dw_addr_t;
   typedef logic [BK_AW-1:0] bk_addr_t;
 
+  // TLP payload byte 0 is in [31:24]; memory byte 0 in [7:0]
   function automatic logic [31:0] bswap(input logic [31:0] v);
     return {v[7:0], v[15:8], v[23:16], v[31:24]};
   endfunction
 
+  // Memory request DW1
   typedef struct packed {
     logic [15:0] requester_id;  // [31:16]
     logic [7:0]  tag;           // [15:8]
@@ -86,6 +89,9 @@ module host_mem
   localparam logic [2:0] CPL_SC       = 3'b000;
   localparam logic [2:0] CPL_UR       = 3'b001;
 
+  // ---- Memory: two 32-bit banks ---------------------------------------------
+  // One 64-bit beat a clock, at any DW address. Write port: the low and high
+  // DW of a beat (w_lo, w_hi) at w_p and w_p + 1. Read port: r_lo, r_hi at r_p
   logic            w_lo;
   logic            w_hi;
   dw_addr_t        w_p;
@@ -112,6 +118,7 @@ module host_mem
   bk_addr_t        ra_e;
   bk_addr_t        ra_o;
 
+  // An odd start puts the low DW in the odd bank, the high DW in the next even row
   always_comb begin
     wa_o = w_p[DW_AW-1:1];
     wa_e = w_p[DW_AW-1:1] + bk_addr_t'(w_p[0]);
@@ -170,6 +177,9 @@ module host_mem
   assign r_lo = r_odd ? q_o : q_e;
   assign r_hi = r_odd ? q_e : q_o;
 
+  // ---- CPU port ------------------------------------------------------------
+  // The memory below 0x80_0000 (cpu_mem), the registers above. A store takes
+  // the write port; the Rx path waits. A load waits while the CplD builder reads
   logic        cpu_mem;
   logic        cpu_st;
   logic        cpu_ld;
@@ -188,12 +198,19 @@ module host_mem
   assign rdy     = cpu_ld_q | reg_rdy | st_rdy;
   assign rdat    = cpu_ld_q ? r_lo : reg_q;
 
+  // ---- Rx path --------------------------------------------------------------
+  // Memory requests (rx_ours) stop here, all other TLPs go on to the SOC.
+  // States: header DW0-1, then DW2 (the address, and a 3-DW MWr's first data
+  // DW), then data. A request hits when it has a 3-DW header and lies wholly
+  // in the memory (r_hit). MWr: written, unless it misses or is poisoned; then
+  // dropped and counted. MRd: queued, a miss too, for a UR
   typedef enum logic [1:0] {
     R_H01  = 2'd0,
     R_H2   = 2'd1,
     R_DATA = 2'd2
   } r_state_e;
 
+  // An MRd in the request queue; ok = 0: answered with UR
   typedef struct packed {
     logic       ok;
     dw_addr_t   addr;
@@ -203,7 +220,7 @@ module host_mem
     req_dw1_t   dw1;
   } rq_t;
 
-  localparam int RQ_AW = 3;
+  localparam int RQ_AW = 3;  // up to 8 MRds; a full queue holds the Rx path off
 
   r_state_e                  r_st;
   logic                      rx_mid;
@@ -216,6 +233,7 @@ module host_mem
   pcie_tlp_dw0_t             r_dw0;
   req_dw1_t                  r_dw1;
   logic                      r_hit;
+  logic                      r_fit;
   logic                      r_wr;
   dw_addr_t                  r_a;
   tlp_dw_cnt_t               r_left;
@@ -245,11 +263,15 @@ module host_mem
   assign rx.tready     = rx_ours ? (~cpu_st & ~rq_full) : rx_soc.tready;
   assign rx_take       = rx.tvalid & rx_ours & ~cpu_st & ~rq_full;
 
+  // r_fit: the last DW is inside too, so a request never wraps past the top
   assign r_len         = tlp_length_dw(r_dw0);
-  assign r_hit         = ~tlp_4dw(r_dw0) & (b_lo[31:MEM_AW] == BASE[31:MEM_AW]);
+  assign r_fit         = (32'(b_lo[MEM_AW-1:2]) + 32'(r_len)) <= (32'd1 << DW_AW);
+  assign r_hit         = ~tlp_4dw(r_dw0) & (b_lo[31:MEM_AW] == BASE[31:MEM_AW]) & r_fit;
   assign rq_push       = rx_take & (r_st == R_H2) & ~tlp_has_data(r_dw0);
   assign rq_full       = rq_cnt[RQ_AW];
 
+  // Write port: a CPU store first. DW2's beat writes its high DW (data 0) at
+  // the address, so w_p is one below it. Data beats: the last DW takes last_be
   always_comb begin
     if (cpu_st) begin
       w_p   = mem.addr[MEM_AW-1:2];
@@ -341,6 +363,8 @@ module host_mem
     end
   end
 
+  // ---- Request queue -----------------------------------------------------------
+  // An MRd goes in at its DW2 beat, a hit or not; the CplD builder takes them in order
   always_ff @(posedge clk) begin
     if (rq_push) begin
       rq[rq_wp] <= '{
@@ -354,6 +378,13 @@ module host_mem
     end
   end
 
+  // ---- CplD builder ----------------------------------------------------------
+  // One MRd at a time, cut into CplDs at each 128- or 256-byte boundary
+  // (cpl256). Per CplD: the header (C_HDR), its first beat DW0-1 (C_B0), then
+  // DW2 with data 0 and the data beats (C_BODY). Byte Count and Lower Address
+  // follow the BEs (PCIe 2.3.1.1, 2.2.9). A miss gets one Cpl with UR, no data.
+  // The memory read is one clock behind: the p_* flags travel with it to cq,
+  // a 4-beat queue that always has room for what is in flight
   typedef enum logic [1:0] {
     C_IDLE = 2'd0,
     C_HDR  = 2'd1,
@@ -403,6 +434,7 @@ module host_mem
   logic                cq_pop;
   c_beat_t             cq_head;
 
+  // Disabled bytes below the first enabled one, and above the last one
   function automatic logic [1:0] be_first(input logic [3:0] be);
     casez (be)
       4'b???1: return 2'd0;
@@ -426,6 +458,8 @@ module host_mem
   assign c_rd = cq_room & (c_st == C_BODY);
   assign rq_pop = (c_st == C_IDLE) & (rq_cnt != '0);
 
+  // c_lo, c_hi: bytes left out at the start and at the end. A zero-length read
+  // (1 DW, First BE 0000) counts 1 byte at offset 0
   assign c_lo = (c_hdr_q.dw1.first_be == 4'b0000) ? 2'd0 : be_first(c_hdr_q.dw1.first_be);
   assign c_hi = (c_hdr_q.length != 10'd1) ? be_last_off(
       c_hdr_q.dw1.last_be
@@ -433,6 +467,7 @@ module host_mem
       c_hdr_q.dw1.first_be
   );
 
+  // DWs to the next boundary: 64 or 32 DWs a CplD at most
   assign c_room = cpl256 ? (7'd64 - {1'b0, c_a[5:0]}) : (7'd32 - {2'b00, c_a[4:0]});
 
   always_ff @(posedge clk or negedge resetn) begin
@@ -518,6 +553,7 @@ module host_mem
     end
   end
 
+  // Beat out of the memory read: header DW0-1, DW2 with data 0, or two data DWs
   assign cq_head = cq[cq_rp];
 
   always_ff @(posedge clk) begin
@@ -548,6 +584,10 @@ module host_mem
     end
   end
 
+  // ---- Read port and JTAG window ---------------------------------------------
+  // Read port: the CplD builder first, then a CPU load, else the JTAG address.
+  // dbg_addr and dbg_arg come from the JTAG clock: two flops each. dbg_data
+  // takes the DW whenever the port is free
   logic              dbg_now;
   logic              dbg_q;
   (* ASYNC_REG = "TRUE" *)logic [MEM_AW-1:0] dbg_addr_s1;
@@ -590,6 +630,9 @@ module host_mem
     end
   end
 
+  // ---- Tx arbitration --------------------------------------------------------
+  // CplDs and the SOC's TLPs take turns, TLP by TLP. Once a TLP has started
+  // (tx_lock), its source keeps the link to its last beat
   logic tx_own;
   logic tx_lock;
   logic tx_last_own;
@@ -624,6 +667,10 @@ module host_mem
     end
   end
 
+  // ---- Registers and counters ------------------------------------------------
+  // Map: 2.rtl/README.md. Writes: DWs and TLPs of the MWrs that hit. Reads:
+  // DWs of the CplDs, and every MRd. dws1 and clks start at the end of the
+  // first TLP, so dws1 / clks is the steady-state rate. Misses count in errs
   logic        [15:0] n_bad_rd;
   logic        [15:0] n_bad_wr;
   logic        [31:0] wr_dws;
@@ -754,7 +801,7 @@ module host_mem
     end
   end
 
-  if ((BASE & ((32'd1 << MEM_AW) - 32'd1)) != 32'd0 || MEM_AW > 23) begin : gen_base_check
+  if ((BASE & ((32'd1 << MEM_AW) - 32'd1)) != 32'd0 || MEM_AW > 23) begin : g_base_check
     $error("host_mem: BASE must be a multiple of 2**MEM_AW, MEM_AW at most 23");
   end
 

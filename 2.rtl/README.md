@@ -40,7 +40,7 @@ One more, for the test of an endpoint with DMA. Vivado's `set ::interop 1` sets 
 
 | Define | Values | Default | Read in |
 |---|---|---|---|
-| `RC_HOST_MEM` | defined: 256 KB of host memory on the CPU's bus and on PCIe | none; the netlist stays as it was | [`soc_top.sv`](0.common.opensource/src/soc_top.sv), [`RC_opensource.sv`](0.common.opensource/src/RC_opensource.sv), [`pcie`](0.common.opensource/src/pcie) |
+| `RC_HOST_MEM` | defined: 256 KB of host memory on the CPU's bus and on PCIe | not defined: no host memory, no Root Port setup | [`soc_top.sv`](0.common.opensource/src/soc_top.sv), [`RC_opensource.sv`](0.common.opensource/src/RC_opensource.sv), [`pcie`](0.common.opensource/src/pcie) |
 
 ---
 
@@ -232,12 +232,13 @@ Our RC has no DMA of its own and needs none: the endpoint's DMA moves the data. 
 | What | How |
 |---|---|
 | Memory | 256 KB of block RAM in two 32-bit banks, so a 64-bit beat is written or read every clock at any DW address. At `0x4000_0000`, for the CPU and on PCIe alike |
-| The endpoint's MemWr | go straight into the memory. All other TLPs pass on to the firmware as before |
-| The endpoint's MemRd | queue up to 8, answered in order with CplDs of up to 128 or 256 bytes (a register), cut at that boundary. A request outside the memory gets UR |
+| The endpoint's MemWr | go straight into the memory. One that misses it, runs past its top, is poisoned or has a 4-DW header is dropped and counted in errs. An MSI is a MemWr too and counts there; the test's DMA runs with `DMA_NO_IRQ`, so none comes. All other TLPs pass on to the firmware as before |
+| The endpoint's MemRd | queue up to 8, answered in order with CplDs of up to 128 or 256 bytes (a register), cut at that boundary. A request outside the memory or past its top gets UR |
 | Transmit | CplDs and the firmware's TLPs take turns, TLP by TLP |
 | Registers | at `0x4080_0000`: DWs, TLPs and clocks of the writes and reads, counted at the TLP interface; errors. The rates come from here |
 | JTAG | a window for the host PC, over fpgacapZero's virtual I/O: it reads the memory, hands a word to the firmware, and starts the RC again |
-| Root Port setup | [`rc_cfg_mgmt.sv`](0.common.opensource/src/pcie/rc_cfg_mgmt.sv) sets the hard macro's own Bus Master Enable, without which it drops an endpoint's Memory requests, and Max_Payload_Size 256 |
+| Root Port setup | [`rc_cfg_mgmt.sv`](0.common.opensource/src/pcie/rc_cfg_mgmt.sv) sets the hard macro's own Bus Master Enable, without which it drops an endpoint's Memory requests, and Max_Payload_Size 256. Only in this build: without host memory nothing answers such a request, so the hard macro answers it with UR |
+| Tests | [`5.sim/host_mem`](../5.sim/host_mem/run-host-mem.sh): host_mem alone against a byte model of its memory, Verilator ([5.sim](../5.sim/README.md#the-host-memory-alone)). Lint: `LANES=1 INTEROP=1 bash run-lint.sh` |
 
 **Build** (Vivado, x1 Gen1 on the connector's lane 0), from the wrapper's folder, [`2.RC-direct.opensource`](2.RC-direct.opensource):
 
@@ -255,10 +256,10 @@ vivado -mode batch -source interop.tcl      # -> xbuild.Vivado-v2024.2/top.bit
 | `::live 1` | with it: the firmware of the [live demo](../3.sw/README.md#5-interoperability-test-with-an-endpoints-dma) (`LIVE=1`) in place of the test's |
 | `::build 1` | goes on to the bitstream without the GUI, for any build |
 
-On Windows, Vivado puts a `make` of its own first on `PATH`, and that one runs `cmd`, not `sh`. In Git Bash, name yours first:
+On Windows, Vivado puts a `make` of its own first on `PATH`, and that one runs `cmd`, not `sh`. Put a POSIX make first on `PATH`, or name it in `MAKE`, with any make variables after it:
 
 ```sh
-export MAKE="C:/ProgramData/chocolatey/bin/make.exe PYTHON=python"
+export MAKE="<path>/make.exe PYTHON=python"
 ```
 
 **Registers** of the host memory, for the CPU. The rate in steady state is 4 x `dws1` / `clks` bytes a clock:

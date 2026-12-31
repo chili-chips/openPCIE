@@ -186,6 +186,10 @@ module pcie_core
       .core_rst_n (core_rst_n)
   );
 
+  // RC_HOST_MEM: the Root Port's own Bus Master Enable and MPS, written once
+  // through the config management port. Without host memory nothing could
+  // answer an endpoint's request, so BME stays clear and the hard macro
+  // answers it with UR (UG477 table 5-23)
 `ifdef RC_HOST_MEM
   logic [ 9:0] mgmt_dwaddr;
   logic [31:0] mgmt_di;

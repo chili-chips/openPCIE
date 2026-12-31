@@ -37,7 +37,9 @@
 //              https://opensource.org/license/bsd-3-clause
 //--------------------------------------------------------------------------
 // Description:
-//   rc_cfg_mgmt: the Root Port's own Bus Master Enable and Max_Payload_Size
+//   rc_cfg_mgmt: the Root Port's own Bus Master Enable and Max_Payload_Size.
+//   After reset it writes two registers of its own configuration space
+//   through the hard macro's management port, then stops
 //==========================================================================
 
 module rc_cfg_mgmt (
@@ -51,10 +53,13 @@ module rc_cfg_mgmt (
     input  logic        done_n
 );
 
+  // Config DW addresses: Command (0x04), Device Control (PCIe cap at 0x60, + 8)
   localparam logic [ 9:0] DW_COMMAND = 10'h001;
   localparam logic [ 9:0] DW_DEV_CTL = 10'h01A;
 
+  // Command: I/O, Memory and Bus Master Enable
   localparam logic [31:0] COMMAND    = 32'h0000_0007;
+  // Device Control: Max_Read_Request_Size 512 [14:12], Max_Payload_Size 256 [7:5]
   localparam logic [31:0] DEV_CTL    = 32'h0000_2020;
 
   typedef enum logic [2:0] {
@@ -64,6 +69,9 @@ module rc_cfg_mgmt (
     S_DEV  = 3'd3,
     S_DONE = 3'd4
   } state_e;
+
+  // Sequencer: wait 16 clocks, write Command, wait, write Device Control.
+  // cnt runs free; done_n ends each write
 
   state_e       st;
   logic   [3:0] cnt;
@@ -98,6 +106,7 @@ module rc_cfg_mgmt (
     end
   end
 
+  // Management port: low 16 bits only (byte_en_n active low)
   assign wr_en_n   = ~((st == S_CMD) | (st == S_DEV));
   assign byte_en_n = 4'b1100;
   assign dwaddr    = (st == S_DEV) ? DW_DEV_CTL : DW_COMMAND;

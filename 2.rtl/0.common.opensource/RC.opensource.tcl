@@ -151,6 +151,8 @@ set fw_link  "LINK=x${pcie_lanes}g${pcie_gen}"
 if { [info exists ::env(MAKE)] } {
   set fw_make [lreplace $fw_make 0 0 {*}$::env(MAKE)]
 }
+# Vivado sets PYTHONHOME and PYTHONPATH for its own Python. The make's Python
+# (the CSR and hex scripts) must not inherit them: unset for the call, then put back
 foreach v {PYTHONHOME PYTHONPATH} {
   if { [info exists ::env($v)] } { set py_env($v) $::env($v); unset ::env($v) }
 }

@@ -160,3 +160,50 @@ checkrtl ^src/soc_top\.sv:[0-9]+: 'u_soc\.imem_rdat \[[0-9:]+\]' xctrl/unreset_c
 
 # eduBOS5 core copy: mul_ce/div_ce marked TBD in eduBOS5 (master); remove when eduBOS5 flops them
 strobe ^src/CPU\.eduBOS5/edubos5\.sv:[0-9]+: '(mul_ce|div_ce)' clock enable: driven by
+
+# ---- interop build (LANES=1 INTEROP=1: RC_HOST_MEM, FCAPZ=1) ----
+# fpgacapZero (src/fpgacapZero) is vendored: its copy follows its upstream and
+# is not changed here. Its control and capture flops have power-up values but
+# no reset (the host sets them up over JTAG before it arms). It crosses
+# between TCK and the user clock by its own handshakes (cdc), and its sample
+# RAM has no output register (methodology)
+reset ^src/fpgacapZero/[a-z0-9_]+\.v:[0-9]+: '[^']+' has no reset and drives a control input
+init ^src/fpgacapZero/[a-z0-9_]+\.v:[0-9]+: '[^']+' signal has an initial value
+checkrtl ^src/fpgacapZero/[a-z0-9_]+\.v:[0-9]+: '[^']+' xctrl/unreset_(control|self):
+checkrtl ^src/fpgacapZero/[a-z0-9_]+\.v:[0-9]+: '[^']+' (cdc|rdc)/(single_flop|logic|sync_enable):
+checkrtl ^src/fpgacapZero/[a-z0-9_]+\.v:[0-9]+: '[^']+' reconv/reconvergence:
+# checkrtl: its status readback (jtag_rdata) reads user-clock flags without a
+# synchronizer; the host polls them, a torn read is read again
+checkrtl ^src/fpgacapZero/fcapz_ela\.v:[0-9]+: 'g_fcapz\.u_ela\.g_shared\.u_ela\.jtag_rdata \[[0-9:]+\]' sdc/unsynchronized_cut:
+cdc CDC-(1|2|15) .* g_fcapz\.u_ela/[^ ]+ +g_fcapz\.u_ela/[^ ]+$
+methodology ^SYNTH-6 Warning: The timing for the instance g_fcapz\.u_ela/g_shared\.u_ela/u_samplebuf/mem_reg_[0-9]+, implemented as a RAM block
+# methodology: the same, as Vivado sums it up (report_cdc names the cells:
+# all inside g_fcapz, waived above)
+methodology ^TIMING-9 Warning: One or more asynchronous Clock Domain Crossing has been detected between 2 clock domains
+methodology ^TIMING-10 Warning: One or more logic synchronizer has been detected between 2 clock domains but the synchronizer does not have the property ASYNC_REG
+slang ^src/fpgacapZero/fcapz_ela\.v:[0-9]+:[0-9]+: warning: asynchronous load value missing for variable
+slang ^src/fpgacapZero/fcapz_eio\.v:[0-9]+:[0-9]+: warning: asynchronous load value missing for variable
+slang ^src/fpgacapZero/fcapz_ela\.v:[0-9]+:[0-9]+: warning: implicit conversion truncates from 32 to 10 bits \[-Wwidth-trunc\]$
+# slang: BSCANE2's TMS output: the TAP wrapper has no use for it
+slang ^src/fpgacapZero/jtag_tap_xilinx7\.v:[0-9]+:[0-9]+: warning: output port 'TMS' has no connection
+# verilator: core_rst_n is also a probe of the logic analyzer (data, bit 45),
+# to see when the link reset lets go
+verilator ^%Warning-SYNCASYNCNET: src/pcie/pcie_top\.sv:[0-9]+:[0-9]+: Signal flopped as both synchronous and async: 'RC_opensource\.u_pcie\.core_rst_n'$
+# iob, checkrtl, cdc, methodology: the JTAG restart (dbg_rst) is ANDed with
+# PERST# into the link reset and the MMCM reset. PERST# holds still while
+# the host pulses it, so the two never change together
+iob ^src/RC_opensource\.sv:[0-9]+: 'perst_n' input: no flop takes it directly
+checkrtl ^checkrtl_models/FDCE\.sv:[0-9]+: 'u_pcie\.u_clk_rst_gen\.u_rst_sync0\.q' rstglitch/gated: [0-9]+ flip-flop bits are asynchronously reset by a signal computed from dbg_rst, perst_n:
+cdc CDC-10 +Critical .* g_fcapz\.u_ela/g_shared\.u_eio/out_regs_reg\[31\]/C +u_pcie/u_clk_rst_gen/u_rst_sync0/CLR$
+methodology ^LUTAR-1 Warning: LUT cell g_fcapz\.u_ela/g_shared\.u_eio/(u_mmcm_i_1|u_rst_sync0_i_1), .* drives asynchronous preset/clear pin\(s\) u_pcie/u_clk_rst_gen/(u_mmcm/RST|u_rst_sync0/CLR, u_pcie/u_clk_rst_gen/u_rst_sync1/CLR)\.
+# checkrtl, cdc: host_mem's JTAG window. dbg_addr, dbg_arg and dbg_data hold
+# still while they are used: the host reads dbg_data in a later JTAG scan than
+# the one that set the address, thousands of user clocks on, and the firmware
+# reads the arg until two reads agree (interop.c)
+checkrtl ^src/host_mem\.sv:[0-9]+: 'u_soc\.u_host_mem\.(q_e|q_o|reg_q) \[31:0\]' cdcbus/recombined: register combines [0-9]+ bits of dbg_(addr|arg) that were
+cdc CDC-6 .* u_soc/u_host_mem/dbg_data_reg\[31:0\]/C +g_fcapz\.u_ela/g_shared\.u_eio/in_sync1_reg\[31:0\]/D$
+# methodology: host_mem's banks answer the next clock, straight into the
+# CplD beat and the CPU's load (as the SOC RAMs), at 62.5 MHz (x1). The
+# 32K-deep banks: byte enables by column, as Vivado picks
+methodology ^SYNTH-6 Warning: The timing for the instance u_soc/u_host_mem/ram_[eo]_reg_[0-9_]+, implemented as a RAM block
+methodology ^SYNTH-[0-9]+ Warning: Byte wide write enable \(BWWE\) is not inferred for Block RAM u_soc/u_host_mem/ram_[eo]_reg_[0-9_]+ because address width

@@ -7,7 +7,7 @@
 # the switched variant, the other CPUs and cores, the endpoint's faults
 # (SIM_FAULT) on both RCs, openCologne-PCIE's endpoint behind the hard macro, the RC model's PHYs and load, 100 random seeds of
 # the tester, the checker against broken endpoints (mutants), and eduBOS5's
-# RV32M and halt benches.
+# RV32M and halt benches, and the host memory alone (host_mem).
 # A run that fails by design is reported as "known"; update KNOWN when that
 # changes. Prints one line per run, in this order, logs in obj/regression/;
 # exits 1 if a run fails that should pass, or a known one passes.
@@ -136,6 +136,13 @@ soc() {  # name: the SOC alone (soc/tb_soc.sv, Verilator): the Tx batches, the
     result $n $((SECONDS - t0)) $ok "soc/run-soc.sh all (tx, rx, cpl)" "$(grep -a -c 'TEST PASSED' $LOG/$n.log) of 3 PASSED"
 }
 
+host_mem() {  # name: the host memory alone (host_mem/tb_host_mem.sv, Verilator):
+              # MWr, MRd, CplD cuts, UR, the queue full, the CPU beside them
+    local n=$1 t0=$SECONDS ok=0
+    HM_JOBS=$SOCJ HM_BUILD=$LOG/$n.obj bash host_mem/run-host-mem.sh > $LOG/$n.log 2>&1 && ok=1
+    result $n $((SECONDS - t0)) $ok "host_mem/run-host-mem.sh" "$(grep -a -m1 '^tb_host_mem: [0-9]* error' $LOG/$n.log)"
+}
+
 sim_match() {  # name, run, simulator: it prints the same ===> lines as XSIM (model)
     if diff -q <(grep -a '===>' $LOG/model.log) <(grep -a '===>' $LOG/$2.log) > /dev/null; then
         report $1 0 1 "XSIM = $3, RC=model" "the same ===> lines"
@@ -201,6 +208,7 @@ job mutants             $MJ mutants
 job muldiv              1 muldiv
 job halt                1 halt
 job soc                 1 soc
+job host-mem            1 host_mem
 
 # ---- run them in JOBS slots: JOBS=1 in the order above, else the most
 # slot-seconds first (by the last run's times, in <name>.res), then the widest;

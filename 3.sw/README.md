@@ -99,7 +99,7 @@ Every non-posted request checks the **Completion Status** (SC / UR / CRS / CA) o
 2.  **Discovery:** read the `Device ID` on bus 1.
 3.  **BAR sizing:** with memory decoding off, write `0xFFFFFFFF` to each of the six BARs and read back. `0` = not implemented; bit 0 = I/O BAR (left unassigned: this RC has no I/O space); bits `[2:1] = 10` = 64-bit BAR, the next BAR is its upper half. Size = `~(readback & ~0xF) + 1`.
 4.  **Assignment:** place each memory BAR, aligned to its size, in `0x80000000 - 0xFFFFFFFF` (`RC-switched`: the 1 MB window of the endpoint's switch port). BAR0 lands at the base: `0x80000000` for the AMD EP's 2 KB BAR0. A BAR that does not fit is parked (64-bit above 4 GB, 32-bit at 0); if it is BAR0, the firmware stops with `0xBAD00003`.
-5.  **Enable:** set **Memory Space** in the Command Register. **Bus Master** stays off: the RC answers no request from a device (it frees it unread), so no device may send one.
+5.  **Enable:** set **Memory Space** in the Command Register. **Bus Master** stays off: the RC answers no request from a device (it frees it unread), so no device may send one. With `make INTEROP=1` the test sets it, and the RC's [host memory](../2.rtl/README.md#host-memory-for-an-endpoints-dma) answers the endpoint's DMA.
 
 Configuration payloads are big-endian on this RC (register byte 0 in bits `[31:24]`), so config data goes through `bswap32()` and source values read as the spec prints them.
 
@@ -144,7 +144,7 @@ A 1-DW write costs about 65 cycles: four `tx_payload` stores, `tx.send` and a st
 
 Steps 2 to 4 run at Max_Payload_Size 128, then 256: 100 rounds each, or as many as the JTAG host asks for. While a run lasts the CPU sends nothing, so the DMA has the link for itself. The rates come from the host memory's counters, not from the endpoint.
 
-The result is a report in the last 4 KB of the host memory ([layout](#layouts-of-the-interoperability-test)), with the endpoint's link error counters at the start and at the end. openCologne-PCIE's [`rc-interop.py`](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/1.interop-test/rc-interop.py) loads both boards, starts the test, reads the report over JTAG and judges it. Code and data, the picture mode below included: 6,792 of the 8,192 bytes.
+The result is a report in the last 4 KB of the host memory ([layout](#layouts-of-the-interoperability-test)), with the endpoint's link error counters at the start and at the end. openCologne-PCIE's [`rc-interop.py`](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/1.interop-test/rc-interop.py) loads both boards, starts the test, reads the report over JTAG and judges it. Code and data, the picture mode below included: 6,828 of the 8,192 bytes.
 
 **Picture mode.** When the JTAG host asks for it at the start of a run, the firmware skips the test after the self-test and moves the host's data instead:
 
@@ -154,7 +154,7 @@ The result is a report in the last 4 KB of the host memory ([layout](#layouts-of
 
 openCologne-PCIE's [demo programs](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md#demos) use it to send a picture from one PC to another, and it has run on the boards. The endpoint hands the bytes on at a cable's pace, so the DMA may take up to 4 s. The host chooses how they cross PCIe: by the endpoint's DMA, or by the CPU's Singular or Burst PIO writes.
 
-**Live mode.** `make INTEROP=1 LIVE=1 PIO_BURST=1` leaves the test out and goes straight to the picture mode, with one more command. The JTAG host then sends a description of up to 8 KB instead of a picture: rectangles with a small figure in front, or pieces of 16x32 pixels, such as letters or parts of a drawing ([layout](#layouts-of-the-interoperability-test)). The CPU makes the picture from it, and the endpoint's DMA fetches it. From one picture to the next only the changes cross JTAG, which is what makes motion possible. openCologne-PCIE's [game and drawing page](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md#a-game-and-a-drawing-page) use it, and both have run on the boards. Code and data: 6,588 of the 8,192 bytes.
+**Live mode.** `make INTEROP=1 LIVE=1 PIO_BURST=1` leaves the test out and goes straight to the picture mode, with one more command. The JTAG host then sends a description of up to 8 KB instead of a picture: rectangles with a small figure in front, or pieces of 16x32 pixels, such as letters or parts of a drawing ([layout](#layouts-of-the-interoperability-test)). The CPU makes the picture from it, and the endpoint's DMA fetches it. From one picture to the next only the changes cross JTAG, which is what makes motion possible. openCologne-PCIE's [game and drawing page](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md#a-game-and-a-drawing-page) use it, and both have run on the boards. Code and data: 6,620 of the 8,192 bytes.
 
 #### Layouts of the interoperability test
 
