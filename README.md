@@ -352,6 +352,11 @@ Slot power is not enough to program or run the board. Feed 12 V through a 6-pin 
 Our RC against [openCologne-PCIE](https://github.com/chili-chips/openCologne-PCIE)'s GateMate endpoint on its ULX5M-M2 card, both in the backplane, Gen1 x1, both ends open source. One command loads both FPGAs, runs PIO and DMA both ways, and prints PASS or FAIL. Two demos send pictures from one PC to another over PCIe only ([the test and the demos](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md)).
 
 <div align="center">
+  <img alt="The openPCIE backplane with the Artix-7 RC on its baseboard and openCologne-PCIE's ULX5M-M2 card with a GateMate, a Xilinx Platform Cable USB and a Raspberry Pi Pico as JTAG probes" src="0.doc/pictures/A7RC-with-ULX5M-M2.png" width="60%">
+  <br><em>Our Artix-7 RC and the GateMate endpoint in the backplane, each with its own JTAG probe</em>
+</div>
+
+<div align="center">
   <img alt="The interoperability setup: a PC drives the Artix-7 RC over a Xilinx Platform Cable USB and fpgacapZero's JTAG window; in the RC, eduBOS5 runs the test and the GateMate endpoint's DMA writes and reads 256 KB of host memory over PCIe Gen1 x1; in the demos a Raspberry Pi Pico reads the GateMate's JTAG pins as SPI, and a second PC shows the picture" src="0.doc/pictures/a7rc-gatemate-interop.drawio.png" width="90%">
   <br><em>The test and the demos (<a href="0.doc/pictures/a7rc-gatemate-interop.drawio">draw.io source</a>)</em>
 </div>
@@ -364,7 +369,14 @@ Our RC against [openCologne-PCIE](https://github.com/chili-chips/openCologne-PCI
 4. **Writes the report** into the host memory, with the endpoint's link counters. The PC reads it over JTAG.
 5. **In the demos,** it takes a picture from the PC, or draws one (640x360, 16 colours) from a short description, for the endpoint's DMA to fetch.
 
-**Results:** 219.2 MB/s into the host memory and 222.3 MB/s out of it, and 34 minutes without an error. The host memory and its JTAG window: [2.rtl](2.rtl/README.md#host-memory-for-an-endpoints-dma).
+**Results:** 219.2 MB/s into the host memory and 222.3 MB/s out of it, and 34 minutes without an error.
+
+**More:**
+- The setup, how to run it, its output and the 34-minute run: [openCologne-PCIE's test](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md#interoperability-test)
+- A picture, a game and a drawing page from one PC to another: [the demos](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md#demos)
+- The firmware, its report and the picture modes: [3.sw](3.sw/README.md#5-interoperability-test-with-an-endpoints-dma)
+- The host memory, its JTAG window and the build: [2.rtl](2.rtl/README.md#host-memory-for-an-endpoints-dma)
+- Why the GateMate's SerDes PLL needed a higher gain with our backplane's spread-spectrum clock: [PHY settings](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md#phy-settings)
 
 #### Primary References
 - [PCIE Utils](https://mj.ucw.cz/sw/pciutils)
@@ -441,7 +453,7 @@ The design now builds with [_openXC7_ 1.0.0](https://lnkd.in/p/gsDArjSt), what _
 - **x4 and Gen2.** The RC builds as x4 Gen1 (default), x4 Gen2 or x1 Gen2, with the user clock scaled to the link (62.5, 125 or 250 MHz). Vivado meets timing on all three, and the x4 co-simulation passes. On hardware, the x4 link trained before the user-clock fix; x4 TLP traffic is not re-tested yet ([2.rtl](2.rtl/README.md#link-width-speed-and-user-clock)).
 - **eduBOS5, our own RISC-V core.** It replaces PicoRV32 as the default CPU, with twice its IPC: the board firmware (`PIO_BURST=0`, x1 Gen1, 2026-10) finished in 390.2 µs instead of 667.2 µs. Its 3-stage form is the only core here that closes x4 Gen2's 250 MHz. Checked against the ISA with riscv-formal, and its multicycle paths proven formally ([eduBOS5](2.rtl/0.common.opensource/src/CPU.eduBOS5/README.md)).
 - **PIO bursts.** The SOC hands TLPs to the firmware whole, header and payload, through two block RAM windows, in the same layout as openCologne-PCIE. A Memory Write or Read carries up to 32 DW in one TLP: in simulation, 3.5x the throughput of 1-DW requests for writes and 7.6x for reads. Incoming TLPs queue in a ring, so none is lost ([3.sw](3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests), [4.build](4.build/README.md#the-register-map)).
-- **Interoperability with a GateMate endpoint.** openCologne-PCIE's M.2 card runs PIO, bursts and its own DMA against our RC on the backplane, both ends open source: 219.2 MB/s into the RC's new host memory and 222.3 out of it, at Gen1 x1. 34 minutes ran without an error. One command repeats it ([2.rtl](2.rtl/README.md#host-memory-for-an-endpoints-dma), [the test](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md)).
+- **Interoperability with a GateMate endpoint.** openCologne-PCIE's M.2 card runs PIO, bursts and its own DMA against our RC on the backplane, both ends open source: 219.2 MB/s into the RC's new host memory and 222.3 out of it, at Gen1 x1. 34 minutes ran without an error. One command repeats it ([setup and eduBOS5's role](#interoperability-with-a-gatemate-endpoint), [2.rtl](2.rtl/README.md#host-memory-for-an-endpoints-dma), [the test](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md)).
 - **RC-switched in simulation.** A switch model behind the link (two endpoints, two empty ports) runs the RC-switched firmware end to end, enumeration through memory traffic ([5.sim](5.sim/README.md#rc-switched-a-switch-behind-the-link)).
 - **A PCIE TLP decoder in WaveCrux.** Our experimental TLP decoder is now Ferrite's official `pcie-tlp` decoder in [wavecrux-decoders](https://github.com/Ferrite-Engineering/wavecrux-decoders/tree/main/decoders/pcie-tlp): every TLP of the co-simulation, named and paired, in the waveform viewer ([5.sim](5.sim/README.md#wavecrux-decoders)).
 
