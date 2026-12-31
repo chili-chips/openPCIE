@@ -836,10 +836,11 @@ regress: sysverilog $(addprefix $(RUN_DIR)/,$(RUN_FILES))
 vip:
 	@echo $(VIP_DIR)
 
-# The checker against broken endpoints: each mutant must fail its rule
+# The checker against broken endpoints: each mutant must fail its rule.
+# RUN_US 30000, as openPCIE_BFM runs them: a broken endpoint slows the tester
 mutants:
 	@python3 $(BFM)/4.build/mutants.py --jobs $(MUTANT_JOBS) --out $(VOBJDIR)/mutants \
-	    --need gen2= --need gen1-rc="SIM_RC_GEN=1 SIM_SPEED_TEST=1" --need idle-count= -- run RC=model
+	    --need gen2= --need gen1-rc="SIM_RC_GEN=1 SIM_SPEED_TEST=1" --need idle-count= -- run RC=model RUN_US=30000
 
 # One seed with its waveform, opened in WaveCrux at the first violation
 wavecrux:

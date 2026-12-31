@@ -191,7 +191,7 @@ job model-icarus        1 run RC=model SIM=icarus "$@"
 check sim-match-icarus    "sim_match sim-match-icarus model-icarus Icarus"
 job model-vlt-core      1 run RC=model SIM=verilator PHY=core "$@"
 job model-icarus-core   1 run RC=model SIM=icarus PHY=core "$@"
-job model-gen1          1 run RC=model SIM_GEN=1 "$@"
+job model-gen1          1 run RC=model SIM_GEN=1 RUN_US=8000 "$@"   # Gen1: the tester's list runs to about 4.6 ms
 job model-speed         1 run RC=model SIM_SPEED_TEST=1 "$@"
 job model-x4            1 run RC=model SIM_LANES=4 "$@"
 job model-serial        1 run RC=model IFACE=serial "$@"
