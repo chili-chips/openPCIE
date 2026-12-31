@@ -147,9 +147,9 @@ Pin mapping for the `Acorn CLE-215+` on the `openPCIE Backplane`. Every design n
 
     | Board Lane | RX pins (P / N) | TX pins (P / N) | GT Location | GTP channel in bank 216 (openXC7 numbering) | Used by |
     | :--- | :--- | :--- | :--- | :--- | :--- |
-    | Lane 0 | B10 / A10 | B6 / A6 | X0Y6 | 2 | RC-switched, RC-direct x4 |
+    | Lane 0 | B10 / A10 | B6 / A6 | X0Y6 | 2 | RC-switched, RC-direct x1 and x4 |
     | Lane 1 | B8 / A8 | B4 / A4 | X0Y4 | 0 | RC-direct x4 |
-    | Lane 2 | D11 / C11 | D5 / C5 | X0Y5 | 1 | RC-direct x1 and x4, EP |
+    | Lane 2 | D11 / C11 | D5 / C5 | X0Y5 | 1 | RC-direct x4, EP |
     | Lane 3 | D9 / C9 | D7 / C7 | X0Y7 | 3 | RC-direct x4 |
 
     </div>

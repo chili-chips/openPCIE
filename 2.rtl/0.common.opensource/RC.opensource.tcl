@@ -88,7 +88,6 @@ if { $interop } {
   if { $::rc_variant ne "direct" || $pcie_lanes != 1 } {
     return -code error "interop needs the direct variant and pcie_lanes 1"
   }
-  set lane_xdc "RC-direct.x1.lane0.AcornCLE-215P.xdc"
   append fw_make " INTEROP=1 PIO_BURST=1"
   if { [info exists ::live] && $::live } {
     append fw_make " LIVE=1"

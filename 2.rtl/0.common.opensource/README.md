@@ -25,7 +25,7 @@ Each variant's folder keeps only what differs:
 
 | | RC-direct | RC-switched |
 |---|---|---|
-| GT lanes (XDC) | x4 (default): `GTPE2_CHANNEL_X0Y6`, `X0Y4`, `X0Y5`, `X0Y7`; x1: `X0Y5`; x1 interop build: `X0Y6`, the connector's lane 0 | x1: `GTPE2_CHANNEL_X0Y6` |
+| GT lanes (XDC) | x4 (default): `GTPE2_CHANNEL_X0Y6`, `X0Y4`, `X0Y5`, `X0Y7`; x1: `X0Y6`, the connector's lane 0 | x1: `GTPE2_CHANNEL_X0Y6` |
 | Vivado project | `RC-direct.opensource.tcl` -> `xbuild.Vivado-v2024.2/` | `RC-switched.opensource.tcl` -> `xbuild.Vivado-v2024.2/` |
 | Firmware | [`3.sw/RC-direct`](../../3.sw/RC-direct) | [`3.sw/RC-switched`](../../3.sw/RC-switched) |
 

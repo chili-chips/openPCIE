@@ -42,7 +42,7 @@ The RTL is shared with [RC-switched](../3.Bonus--RC-switched.opensource), in [`0
 2.rtl/2.RC-direct.opensource/     this folder
   xdc/
     RC-direct.x4g1g2.AcornCLE-215P.xdc GT lanes of the x4 link (default; any speed): X0Y6, X0Y4, X0Y5, X0Y7
-    RC-direct.x1g2.AcornCLE-215P.xdc   GT lane of the x1 link: GTPE2_CHANNEL_X0Y5
+    RC-direct.x1g2.AcornCLE-215P.xdc   GT lane of the x1 link: GTPE2_CHANNEL_X0Y6
   RC-direct.opensource.tcl        regenerates the Vivado project from scratch
 ```
 

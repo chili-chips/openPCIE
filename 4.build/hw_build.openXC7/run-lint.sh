@@ -186,7 +186,6 @@ cp -r "$SRC/src" "$SRC/xdc" "$W/"
 cp "$CSR/csr_pkg.sv" "$CSR/csr.sv" "$HERE/unimacro_shim.v" "$W/"
 cp "$HERE/../sw_build/firmware.hex" "$W/"
 LANE_XDC=$([ "$LANES" = 4 ] && echo x4g1g2 || echo x1g2)   # one x4 file for Gen1 and Gen2
-[ $INTEROP = 1 ] && LANE_XDC=x1.lane0   # the interop build's lane
 cp "$SRC/../2.RC-direct.opensource/xdc/RC-direct.$LANE_XDC.AcornCLE-215P.xdc" "$W/xdc/"
 # fcapz.xdc: the JTAG clock, there only with FCAPZ=1
 [ $INTEROP = 1 ] || rm -f "$W/xdc/fcapz.xdc"
