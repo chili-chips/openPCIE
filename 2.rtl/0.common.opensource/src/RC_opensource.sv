@@ -85,6 +85,20 @@ module RC_opensource
 
   cfg_if cfg ();
 
+`ifdef RC_HOST_MEM
+  logic [31:0] dbg_addr;
+  logic [31:0] dbg_data;
+  logic [31:0] dbg_arg;
+  logic        dbg_rst;
+  logic        link_rst_n;
+
+  assign link_rst_n = perst_n & ~dbg_rst;
+`else
+  logic link_rst_n;
+
+  assign link_rst_n = perst_n;
+`endif
+
   pcie_top u_pcie (
       .pci_exp_txp (txp),
       .pci_exp_txn (txn),
@@ -93,7 +107,7 @@ module RC_opensource
 
       .refclk_p (refclk_p),
       .refclk_n (refclk_n),
-      .perst_n  (perst_n),
+      .perst_n  (link_rst_n),
 
       .user_clk       (user_clk),
       .core_rst_n     (core_rst_n),
@@ -110,8 +124,17 @@ module RC_opensource
       .clk    (user_clk),
       .resetn (core_rst_n),
 
+`ifdef RC_HOST_MEM
+      .link_tx (s_axis_tx),
+      .link_rx (m_axis_rx),
+
+      .dbg_addr (dbg_addr),
+      .dbg_arg  (dbg_arg),
+      .dbg_data (dbg_data),
+`else
       .s_axis_tx (s_axis_tx),
       .m_axis_rx (m_axis_rx),
+`endif
 
       .cfg (cfg),
 
@@ -129,13 +152,38 @@ module RC_opensource
   // on fw_result, the capture fires when the firmware writes its result, not
   // when a reset clears it. No reset of ours: the setup the host writes over
   // JTAG survives PERST#, so arm first, then restart the link
+  //
   generate
     if (FCAPZ) begin : g_fcapz
       logic [47:0] ela_probe;
       logic        NC_trigger_out;  // the ELA's unused outputs
       logic        NC_armed_out;
-      logic        NC_eio_probe_out;
-      logic        ela_trigger;  // the firmware has written its result
+`ifdef RC_HOST_MEM
+      // The JTAG window (2.rtl/README.md). PASS from a flop: fcapz's
+      // synchronizer must not see the comparator's glitches
+      logic [71:0] eio_in;
+      logic [63:0] eio_out;
+      logic [ 6:0] NC_eio_out;
+      logic        eio_pass;
+
+      always_ff @(posedge user_clk or negedge core_rst_n) begin
+        if (!core_rst_n) begin
+          eio_pass <= 1'b0;
+        end
+        else begin
+          eio_pass <= fw_pass;
+        end
+      end
+
+      assign eio_in     = {eio_pass, trn_link_up, pl_ltssm_state, fw_result, dbg_data};
+      assign dbg_addr   = {8'h00, eio_out[23:0]};
+      assign NC_eio_out = eio_out[30:24];
+      assign dbg_rst    = eio_out[31];
+      assign dbg_arg    = eio_out[63:32];
+`else
+      logic NC_eio_probe_out;
+`endif
+      logic ela_trigger;  // the firmware has written its result
 
       assign ela_trigger = (fw_result != 32'd0);
 
@@ -155,21 +203,41 @@ module RC_opensource
       };
 
       fcapz_ela_xilinx7 #(
-          .SAMPLE_W    (48),
-          .DEPTH       (1024),
-          .INPUT_PIPE  (1),     // probes registered first: off the user_clk critical paths
+          .SAMPLE_W   (48),
+          .DEPTH      (1024),
+          .INPUT_PIPE (1),     // probes registered first: off the user_clk critical paths
+`ifdef RC_HOST_MEM
+          .EIO_EN     (1),
+          .EIO_IN_W   (72),
+          .EIO_OUT_W  (64),
+`endif
           .EXT_TRIG_EN (1)
       ) u_ela (
-          .sample_clk    (user_clk),
-          .sample_rst    (1'b0),
-          .probe_in      (ela_probe),
-          .trigger_in    (ela_trigger),
-          .trigger_out   (NC_trigger_out),
-          .armed_out     (NC_armed_out),
+          .sample_clk   (user_clk),
+          .sample_rst   (1'b0),
+          .probe_in     (ela_probe),
+          .trigger_in   (ela_trigger),
+          .trigger_out  (NC_trigger_out),
+          .armed_out    (NC_armed_out),
+`ifdef RC_HOST_MEM
+          .eio_probe_in  (eio_in),
+          .eio_probe_out (eio_out)
+`else
           .eio_probe_in  (1'b0),
           .eio_probe_out (NC_eio_probe_out)
+`endif
       );
     end
+`ifdef RC_HOST_MEM
+    if (!FCAPZ) begin : g_no_fcapz
+      logic [31:0] NC_dbg_data;
+
+      assign NC_dbg_data = dbg_data;
+      assign dbg_addr    = '0;
+      assign dbg_arg     = '0;
+      assign dbg_rst     = 1'b0;
+    end
+`endif
   endgenerate
 
   assign clk_req = 1'b0;

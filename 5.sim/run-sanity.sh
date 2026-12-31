@@ -5,7 +5,8 @@
 #
 # Sanity, after every change: the hard macro + firmware (RC=hm) and the
 # Artix-7 RC model (RC=model) once each way, and the SOC alone (soc/run-soc.sh:
-# Tx batches, the Rx ring, the request layer). Each run must end with its PASS
+# Tx batches, the Rx ring, the request layer), and the host memory alone
+# (host_mem/run-host-mem.sh). Each run must end with its PASS
 # (FIRMWARE RESULT for RC=hm, RC MODEL RESULT for RC=model) and exit 0;
 # JanusHDL, Verilator and Icarus must print the same ===> lines as XSIM.
 # Prints one line per run, logs in obj/sanity/; exits 1 if any run fails.
@@ -41,6 +42,10 @@ run model-x4      RC=model SIM_LANES=4 "$@"
 t0=$SECONDS
 if bash soc/run-soc.sh all > $LOG/soc.log 2>&1; then ok=PASS; else ok=FAIL; fails=$((fails + 1)); fi
 printf '%-14s %4d s  %-4s %-34s %s\n' soc $((SECONDS - t0)) $ok "soc/run-soc.sh all" "$(grep -a -c 'TEST PASSED' $LOG/soc.log) of 3 PASSED"
+
+t0=$SECONDS
+if bash host_mem/run-host-mem.sh > $LOG/host-mem.log 2>&1; then ok=PASS; else ok=FAIL; fails=$((fails + 1)); fi
+printf '%-14s %4d s  %-4s %-34s %s\n' host-mem $((SECONDS - t0)) $ok "host_mem/run-host-mem.sh" "$(grep -a -m1 '^tb_host_mem: [0-9]* error' $LOG/host-mem.log)"
 
 for s in janus:JanusHDL vlt:Verilator icarus:Icarus; do
     n=model-${s%%:*} s=${s#*:}

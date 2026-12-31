@@ -82,6 +82,17 @@ set cpu [expr { [info exists ::cpu] ? $::cpu : $cpu_def }]
 if { $cpu ni {edubos5 edubos5_3stg picorv32} } {
   return -code error "cpu must be edubos5, edubos5_3stg or picorv32, got \"$cpu\""
 }
+set interop [expr { [info exists ::interop] && $::interop }]
+set build   [expr { [info exists ::build] && $::build }]
+if { $interop } {
+  if { $::rc_variant ne "direct" || $pcie_lanes != 1 } {
+    return -code error "interop needs the direct variant and pcie_lanes 1"
+  }
+  append fw_make " INTEROP=1 PIO_BURST=1"
+  if { [info exists ::live] && $::live } {
+    append fw_make " LIVE=1"
+  }
+}
 set origin_dir [file normalize $origin_dir]
 if { [info exists ::origin_dir_loc] } {
   set origin_dir [file normalize $::origin_dir_loc]
@@ -112,6 +123,10 @@ set cpu_v  [list {*}[lmap f {edubos5_pkg.sv edubos5_rf.sv edubos5_alu.sv edubos5
 set cpu_defines [dict get {edubos5 {} edubos5_3stg SOC_EDUBOS5_3STG picorv32 SOC_CPU_PICORV32} $cpu]
 # The 3-stage pipeline's multicycle paths, implementation only (post-synthesis names)
 set mcp_xdc [expr { $cpu eq "edubos5_3stg" ? "$src_dir/CPU.eduBOS5/edubos5.3STG-ONLY.mcp.tcl" : "" }]
+set host_sv   [expr { $interop ? [list "$src_dir/host_mem.sv"] : {} }]
+set fcapz_dir "$src_dir/fpgacapZero"
+set fcapz_v   [expr { $interop ? [lsort [glob -nocomplain $fcapz_dir/*.v]] : {} }]
+set fcapz_xdc [expr { $interop ? "$common_dir/xdc/fcapz.xdc" : "" }]
 
 # ---- CSR: PeakRDL-generated register block ----------------------------------
 # csr_pkg.sv and csr.sv are generated from 4.build/csr_build/csr.rdl by
@@ -129,9 +144,20 @@ set csr_files [list $csr_pkg_sv $csr_sv $soc_csr_sv]
 # 4.build/sw_build/firmware.hex stays the RC-direct board build.
 set sw_dir   [file normalize "$common_dir/../../4.build/sw_build"]
 set fw_dir   "$origin_dir/xbuild.firmware"
+file mkdir $fw_dir
 # LINK: the firmware times its waits at this build's CPU clock (sw_build README)
 set fw_link  "LINK=x${pcie_lanes}g${pcie_gen}"
-if { [catch { exec {*}$fw_make -C $sw_dir $fw_link OUT=$fw_dir 2>@1 } msg] } {
+if { [info exists ::env(MAKE)] } {
+  set fw_make [lreplace $fw_make 0 0 {*}$::env(MAKE)]
+}
+# Vivado sets PYTHONHOME and PYTHONPATH for its own Python. The make's Python
+# (the CSR and hex scripts) must not inherit them: unset for the call, then put back
+foreach v {PYTHONHOME PYTHONPATH} {
+  if { [info exists ::env($v)] } { set py_env($v) $::env($v); unset ::env($v) }
+}
+set fw_failed [catch { exec {*}$fw_make -C $sw_dir $fw_link OUT=$fw_dir 2>@1 } msg]
+array set ::env [array get py_env]
+if { $fw_failed } {
   puts $msg
   return -code error "Firmware build failed: $fw_make -C $sw_dir $fw_link OUT=$fw_dir"
 }
@@ -139,7 +165,7 @@ set hex_file "$fw_dir/firmware.hex"
 
 # ---- Check everything exists before Vivado is even started ------------------
 set missing {}
-foreach f [concat [list $top_sv $soc_sv $hex_file] $cpu_v $xdc_files $mcp_xdc $csr_files] {
+foreach f [concat [list $top_sv $soc_sv $hex_file] $cpu_v $xdc_files $mcp_xdc $csr_files $host_sv $fcapz_xdc] {
   if { ![file isfile $f] } { lappend missing $f }
 }
 if { ![file isdirectory $pcie_dir] } { lappend missing "$pcie_dir (folder)" }
@@ -174,10 +200,15 @@ if { ![llength $svfiles] } {
   return -code error "No .sv file found in $pcie_dir"
 }
 
-add_files -norecurse [concat $svfiles $vfiles $csr_files $cpu_v [list $soc_sv $top_sv]]
+add_files -norecurse [concat $svfiles $vfiles $csr_files $cpu_v $host_sv $fcapz_v [list $soc_sv $top_sv]]
 
 # Link width and speed for link_pkg.sv, for synthesis and simulation alike
 set link_defines [list "PCIE_LANES=$pcie_lanes" "PCIE_GEN=$pcie_gen" {*}$cpu_defines]
+if { $interop } {
+  lappend link_defines RC_HOST_MEM
+  set_property generic "FCAPZ=1'b1" [get_filesets sources_1]
+  set_property include_dirs $fcapz_dir [get_filesets sources_1]
+}
 set_property verilog_define $link_defines [get_filesets sources_1]
 set_property verilog_define $link_defines [get_filesets sim_1]
 
@@ -186,7 +217,7 @@ set_property verilog_define $link_defines [get_filesets sim_1]
 # cfg_if, mem_if, mim_if, gtp_if) --
 # if Vivado treats them as plain Verilog, elaboration fails. picorv32.CHILI.sv is
 # SystemVerilog too.
-foreach f [concat $svfiles $csr_files $cpu_v [list $soc_sv $top_sv]] {
+foreach f [concat $svfiles $csr_files $cpu_v $host_sv [list $soc_sv $top_sv]] {
   set_property file_type "SystemVerilog" [get_files [file normalize $f]]
 }
 
@@ -205,6 +236,10 @@ foreach f $xdc_files {
 if { $mcp_xdc ne "" } {
   add_files -fileset constrs_1 -norecurse $mcp_xdc
   set_property USED_IN_SYNTHESIS false [get_files [file normalize $mcp_xdc]]
+}
+if { $fcapz_xdc ne "" } {
+  add_files -fileset constrs_1 -norecurse $fcapz_xdc
+  set_property USED_IN_SYNTHESIS false [get_files [file normalize $fcapz_xdc]]
 }
 
 # ---- Top module + compile order ---------------------------------------------
@@ -229,17 +264,33 @@ puts "  part      : xc7a200tfbg484-3   (Acorn CLE-215P)"
 puts "  variant   : $::rc_variant"
 puts "  link      : x$pcie_lanes Gen$pcie_gen"
 puts "  cpu       : $cpu"
+puts "  interop   : [expr {$interop ? "yes: host memory, INTEROP=1 firmware, JTAG core" : "no"}]"
 puts "  top       : RC_opensource"
 puts "  src/pcie  : [llength $svfiles] .sv  +  [llength $vfiles] .v   (0.common.opensource)"
 puts "  src/      : CPU.eduBOS5/, picorv32.CHILI.sv, soc_top.sv, RC_opensource.sv"
 puts "  csr       : PeakRDL -- csr_pkg.sv, csr.sv, soc_csr.sv"
-puts "  xdc       : [join [lmap f [concat $xdc_files $mcp_xdc] {file tail $f}] {, }]"
+puts "  xdc       : [join [lmap f [concat $xdc_files $mcp_xdc $fcapz_xdc] {file tail $f}] {, }]"
 puts "  firmware  : $hex_file"
 puts "--------------------------------------------------------------"
 puts " Open the .xpr in the Vivado GUI, then:"
 puts "   Run Synthesis -> Run Implementation -> Generate Bitstream"
 puts "=============================================================="
 puts ""
+
+if { $build } {
+  launch_runs impl_1 -to_step write_bitstream -jobs 4
+  wait_on_run impl_1
+  if { [get_property PROGRESS [get_runs impl_1]] ne "100%" } {
+    return -code error "Build failed: [get_property STATUS [get_runs impl_1]], see $proj_dir"
+  }
+  set wns [get_property STATS.WNS [get_runs impl_1]]
+  set whs [get_property STATS.WHS [get_runs impl_1]]
+  file copy -force [lindex [glob "$proj_dir/$proj_name.runs/impl_1/*.bit"] 0] "$proj_dir/top.bit"
+  puts "bitstream: $proj_dir/top.bit (WNS $wns ns, WHS $whs ns)"
+  if { $wns < 0 || $whs < 0 } {
+    return -code error "Timing not met: WNS $wns ns, WHS $whs ns"
+  }
+}
 
 # -----------------------------------------------------------------------------
 # Project:     openPCIE

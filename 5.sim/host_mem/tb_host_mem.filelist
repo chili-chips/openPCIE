@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// run-host-mem.sh (tb_host_mem.sv): host_mem alone. vmain.cpp goes on
+// Verilator's command line
+-F ../../2.rtl/0.common.opensource/src/pcie/link.filelist
+-F ../../2.rtl/0.common.opensource/src/pcie/shared.filelist
+../../2.rtl/0.common.opensource/src/pcie/mem_if.sv
+../../2.rtl/0.common.opensource/src/host_mem.sv
+tb_host_mem.sv

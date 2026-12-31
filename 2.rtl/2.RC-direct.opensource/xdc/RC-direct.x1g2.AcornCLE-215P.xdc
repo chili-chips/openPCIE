@@ -1,5 +1,5 @@
-# RC-direct: GT lane position of the x1 link (build with PCIE_LANES=1) -- GTPE2_CHANNEL_X0Y5, pins D11/C11/D5/C5.
+# RC-direct: GT lane position of the x1 link (build with PCIE_LANES=1) -- GTPE2_CHANNEL_X0Y6, pins B10/A10/B6/A6: the connector's lane 0.
 # Everything else is shared by both root complexes:
 #   2.rtl/0.common.opensource/xdc/RC.common.xdc
 
-set_property LOC GTPE2_CHANNEL_X0Y5 [get_cells {u_pcie/u_phy_top/u_gtp_wrapper/g_lane[0].u_xcvr/u_gtpe2_channel}]
+set_property LOC GTPE2_CHANNEL_X0Y6 [get_cells {u_pcie/u_phy_top/u_gtp_wrapper/g_lane[0].u_xcvr/u_gtpe2_channel}]

@@ -18,6 +18,7 @@ Diagram source: [`0.doc/3.sw/sw-structure.drawio`](../0.doc/3.sw/sw-structure.dr
 | File | Does |
 | :--- | :--- |
 | `common/pcie.c`, `common/pcie.h` | HAL and driver: register access, TLP send, Completion wait (with Completion Status and CRS retry), Memory bursts, config read/write helpers, BAR sizing |
+| `common/interop.c`, `common/interop.h` | the interoperability and throughput test with an endpoint's DMA, only with `make INTEROP=1` ([below](#5-interoperability-test-with-an-endpoints-dma)) |
 | `main.c` | **enumeration** (discovery, BAR placement, Command Register; `RC-switched` also the switch's bus numbers and windows) and the **app**: Memory Write, Memory Read, data check |
 | `common/start.S` | zeroes `.bss`, sets the stack pointer, jumps to `main()` |
 | `common/sections.lds` | maps code and data to the 8 KB BRAM at `0x00000000` |
@@ -98,14 +99,14 @@ Every non-posted request checks the **Completion Status** (SC / UR / CRS / CA) o
 2.  **Discovery:** read the `Device ID` on bus 1.
 3.  **BAR sizing:** with memory decoding off, write `0xFFFFFFFF` to each of the six BARs and read back. `0` = not implemented; bit 0 = I/O BAR (left unassigned: this RC has no I/O space); bits `[2:1] = 10` = 64-bit BAR, the next BAR is its upper half. Size = `~(readback & ~0xF) + 1`.
 4.  **Assignment:** place each memory BAR, aligned to its size, in `0x80000000 - 0xFFFFFFFF` (`RC-switched`: the 1 MB window of the endpoint's switch port). BAR0 lands at the base: `0x80000000` for the AMD EP's 2 KB BAR0. A BAR that does not fit is parked (64-bit above 4 GB, 32-bit at 0); if it is BAR0, the firmware stops with `0xBAD00003`.
-5.  **Enable:** set **Memory Space** in the Command Register. **Bus Master** stays off: the RC answers no request from a device (it frees it unread), so no device may send one.
+5.  **Enable:** set **Memory Space** in the Command Register. **Bus Master** stays off: the RC answers no request from a device (it frees it unread), so no device may send one. With `make INTEROP=1` the test sets it, and the RC's [host memory](../2.rtl/README.md#host-memory-for-an-endpoints-dma) answers the endpoint's DMA.
 
 Configuration payloads are big-endian on this RC (register byte 0 in bits `[31:24]`), so config data goes through `bswap32()` and source values read as the spec prints them.
 
 ### 3. Self-Test & Debug Codes
-With `make PIO_BURST=1` (the [co-simulation](../5.sim/README.md)'s default; the board build is 0, as the AMD PIO endpoint answers only 1-DW requests) the self-test adds a **burst check**: 32 DW written in one Memory Write and read back in one Memory Read. RC-direct then runs the **throughput test** below. When the endpoint has a 32-bit memory BAR2 in the window, RC-direct runs both again there.
+With `make PIO_BURST=1` (the [co-simulation](../5.sim/README.md)'s default; the board build is 0, as the AMD PIO endpoint answers only 1-DW requests) the self-test adds a **burst check**: 32 DW written in one Memory Write and read back in one Memory Read. RC-direct then runs the **throughput test** below. When the endpoint has a memory BAR2 that landed in the window (32-bit, or 64-bit below 4 GB), RC-direct runs both again there.
 
-**Example: openCologne-PCIE's BAR2 Burst PIO on the board.** Its GateMate endpoint serves BAR0 in firmware and BAR2 in hardware ([`pio_bar2`](https://github.com/chili-chips/openCologne-PCIE/blob/main/2.rtl/5.tlp/pio_bar2.sv), `PLUS_BAR2_BURSTPIO`). Build `RC-direct` with `make PIO_BURST=1`, load it and plug in the GateMate card: the firmware writes and reads 32 DW in one TLP each, then runs the throughput test, in BAR0, then in BAR2 (64 KB each, so BAR2 lands at `0x80010000`). PASS (`0x0000FACE`) means every burst came back as written; `0xBAD00004` means a burst or the throughput test failed. Each throughput report goes to its BAR at `+0x300`.
+**Example: openCologne-PCIE's BAR2 Burst PIO on the board.** Its GateMate endpoint serves BAR2 in hardware (`PLUS_BAR2_BURSTPIO`), and BAR0 too, or in firmware when built with its CPU. Build RC-direct for it with [`::interop 1`](../2.rtl/README.md#host-memory-for-an-endpoints-dma): the firmware writes and reads 32 DW in one TLP each, then runs the throughput test, in BAR0, then in BAR2 (64 KB each, so BAR2 lands at `0x80010000`), and goes on to the endpoint's DMA ([below](#5-interoperability-test-with-an-endpoints-dma)). `0xBAD00004` means a burst or the throughput test failed. Each throughput report goes to its BAR at `+0x300`.
 
 The driver ends by writing a marker to `PCIE_RESULT`. Unlike `PCIE_TX_SEND`, this sends no TLP. On the board, PASS lights `led_link_up[3]`, and the logic analyzer can watch every marker ([On-chip debug](../2.rtl/README.md#on-chip-debug-fpgacapzero)).
 
@@ -119,6 +120,7 @@ The driver ends by writing a marker to `PCIE_RESULT`. Unlike `PCIE_TX_SEND`, thi
 | **`0xBAD00003`** | **ERROR:** The Endpoint's BAR0 is not implemented, is an I/O BAR, or does not fit the window. |
 | **`0xBAD00004`** | **ERROR** (`PIO_BURST=1`): a burst, or the throughput test, read back other data, or no SC. |
 | **`0xBAD00005`** | **ERROR:** the Tx side stayed busy, or no hard-macro transmit buffer came free, for longer than the Completion timeout (`wait_tx_ready()`). |
+| **`0xBAD00006`** | **ERROR** (`INTEROP=1`): the interoperability test failed. Its report says where ([below](#5-interoperability-test-with-an-endpoints-dma)). |
 
 ### 4. PIO throughput: bursts against 1-DW requests
 `pcie_perf_test()` (`PIO_BURST=1`, RC-direct) moves the same 32 DW (128 bytes) as 32 one-DW requests, as one batch of them, and as one 32-DW burst, written, then read back. Each phase is timed with `rdcycle` from its first CSR access until its last TLP has left (writes) or its last Completion is read (reads): loading `tx_payload`, polling, reading `rx_payload`. The five counts go to the endpoint in a report TLP (BAR0 + `0x300`); the co-simulation prints them and fails a run above its ceilings (`PERF_MAX` in [5.sim/Makefile](../5.sim/Makefile)). x1 Gen2, eduBOS5 2-stage at 62.5 MHz, firmware `-Os -flto`, pcieVHost endpoint (2026-11-27):
@@ -129,6 +131,72 @@ The driver ends by writing a marker to `PCIE_RESULT`. Unlike `PCIE_TX_SEND`, thi
 | Memory Read | 9,960 cycles, 0.8 MB/s | | 1,312 cycles, 6.1 MB/s | **7.6x** |
 
 A 1-DW write costs about 65 cycles: four `tx_payload` stores, `tx.send` and a status poll (with its `0xBAD00005` hang-guard counter), for 4 bytes. A burst pays that once, then one store per DW. The batch saves the polls but not the stores, so on this core it is no faster; it matters where TLPs must leave back to back. A read waits a round trip for each Completion, so it gains the most. The 32-DW read came back as two 16-DW CplDs (the endpoint's 64-byte Read Completion Boundary).
+
+**On hardware:** the same test against openCologne-PCIE's GateMate endpoint gives the same write rates; reads wait for the endpoint and the link too ([results](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md)).
+
+### 5. Interoperability test with an endpoint's DMA
+`make INTEROP=1 PIO_BURST=1` (RC-direct) adds [`interop.c`](common/interop.c) after the self-test, for an RC with the [host memory](../2.rtl/README.md#host-memory-for-an-endpoints-dma). The endpoint is [openCologne-PCIE](https://github.com/chili-chips/openCologne-PCIE) with its DMA and the DMA's test: LitePCIe's registers, with a picture generator and checker behind them.
+
+1. **PIO:** `pcie_perf_test()` 100 times in BAR0 and in BAR2, the clocks added up.
+2. **DMA write:** the endpoint's generator fills 248 KB of host memory through its DMA.
+3. **DMA read:** the endpoint reads the same bytes back, and its checker compares every pixel, sequence number, checksum and buffer number. Steps 2 and 3 are one round; the picture changes every round.
+4. **Control:** the firmware flips one bit in memory. The checker must find that one word and that one checksum, no more and no less.
+
+Steps 2 to 4 run at Max_Payload_Size 128, then 256: 100 rounds each, or as many as the JTAG host asks for. While a run lasts the CPU sends nothing, so the DMA has the link for itself. The rates come from the host memory's counters, not from the endpoint.
+
+The result is a report in the last 4 KB of the host memory ([layout](#layouts-of-the-interoperability-test)), with the endpoint's link error counters at the start and at the end. openCologne-PCIE's [`rc-interop.py`](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/1.interop-test/rc-interop.py) loads both boards, starts the test, reads the report over JTAG and judges it. Code and data, the picture mode below included: 6,828 of the 8,192 bytes.
+
+**Picture mode.** When the JTAG host asks for it at the start of a run, the firmware skips the test after the self-test and moves the host's data instead:
+
+1. The JTAG host sends words of 16 bits of address and 16 bits of data; the firmware stores them in the host memory, up to 120 KB.
+2. On the host's command it sums the data up, puts the same bytes inverted in a second place, and starts the endpoint's DMA in loopback: the endpoint reads the first place and writes the second.
+3. The JTAG host reads the second place, the sums and the DMA's clocks, and may send the next data.
+
+openCologne-PCIE's [demo programs](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md#demos) use it to send a picture from one PC to another, and it has run on the boards. The endpoint hands the bytes on at a cable's pace, so the DMA may take up to 4 s. The host chooses how they cross PCIe: by the endpoint's DMA, or by the CPU's Singular or Burst PIO writes.
+
+**Live mode.** `make INTEROP=1 LIVE=1 PIO_BURST=1` leaves the test out and goes straight to the picture mode, with one more command. The JTAG host then sends a description of up to 8 KB instead of a picture: rectangles with a small figure in front, or pieces of 16x32 pixels, such as letters or parts of a drawing ([layout](#layouts-of-the-interoperability-test)). The CPU makes the picture from it, and the endpoint's DMA fetches it. From one picture to the next only the changes cross JTAG, which is what makes motion possible. openCologne-PCIE's [game and drawing page](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md#a-game-and-a-drawing-page) use it, and both have run on the boards. Code and data: 6,620 of the 8,192 bytes.
+
+#### Layouts of the interoperability test
+
+The names are those of [`interop.h`](common/interop.h).
+
+**The report,** 32-bit words in the last 4 KB of the host memory. `REP_MAGIC` is written last, so a report with it is complete:
+
+| Words | What |
+|---|---|
+| `REP_MAGIC`, `REP_BOOTS`, `REP_STAGE`, `REP_RESULT` | `0x5243_5031` ("RCP1"); runs since configuration; how far this run has come (`STAGE_*`); 0 or `REP_E_*` bits |
+| `REP_CPU_KHZ`, `REP_EP_ID`, `REP_LINK`, `REP_ROUNDS` | the CPU's clock; Device and Vendor ID; the endpoint's Link Status and Control; DMA rounds asked for |
+| `REP_CNT0`-`2`, `REP_CNT0`-`2_START` | the endpoint's link counters (its A4h, A8h, ACh) at the end, and at the start |
+| `REP_BAR0`, `REP_BAR2`, 8 words each | PIO: runs of `pcie_perf_test()`, then the clocks of all runs for 32 1-DW writes, one 32-DW write, 32 1-DW reads, one 32-DW read, and 32 1-DW writes sent as one batch; runs with a wrong DW |
+| `REP_DMA`, 2 x 24 words | DMA at Max_Payload_Size 128, then 256: rounds done, DWs and clocks each way (64 bits each), what the checker counted, runs that did not end in time, requests outside the memory, the control run's two counts, bytes a run moves |
+| `REP_PIC`, 16 words | the picture and live modes: `REP_G_SEQ`, written last, is the number of the command done; errors (`PIC_E_*`), bytes, the two sums, clocks, DWs each way, the link counters, the endpoint's tap, and how the bytes went |
+
+**Words from the JTAG host** (arg, `HM_ARG`). At the start of a run, [23:0] is the number of DMA rounds, or 0 for 100, and `0xF000_0000` asks for the picture mode. In that mode:
+
+| Word | Meaning |
+|---|---|
+| [31:16] below `0xF000` | [15:0] goes to that halfword of the source |
+| `0xF000_0000` | nothing |
+| `0xF1..` | send: [14:13] by DMA (0), Singular PIO (1) or Burst PIO (2), [12:8] buffers of 8 KB, up to 15, [7:0] a new number |
+| `0xF2..` | with `LIVE=1`, draw the scene and send it: [12:8] KB of the scene to sum up, 1 to 8, [7:0] a new number |
+
+**The scene of the live mode,** in halfwords from the start of the host memory. Halfword 0 is its kind:
+
+| Kind | Halfwords |
+|---|---|
+| 1, shapes | 1: how many rectangles; 2: the background's colour, in [15:12]; 3 to 18: 16 colours, RGB565; 19, 20, 21: the figure's left edge, its top row, how many rows; 22: the halfword where its rows start; from 24, four for each rectangle: colour [15:12] with x0, then x1, y0, y1 |
+| ... the figure's rows | one after the other. A row is one halfword, [7:0] how many runs, [14:8] where the last one ends, [15] this row has more, then its runs: [11:0] first x, [15:12] colour. x counts from the figure's left edge |
+| 2, pieces | 1: the row to draw; 2, 3: from this column to before that one; from 256: a byte a cell, 40 to a row, the number of the piece in it; from 512: 112 pieces of 32 rows, 16 pixels a row, [15] on the left. The drawing page sends piece 0 first, as a list of where the others go |
+
+**What the DMA then fetches:** eight 32-bit words, then halfwords, padded to 8 bytes.
+
+| Part | What |
+|---|---|
+| Head | "oCP-live" (2 words), a number, bytes in all, the size (or row and columns), the kind, two sums over all words but "oCP-live" and the sums |
+| Shapes | 16 colours, then the rows; rows alike go once: [8:0] how many, [15:9] runs; each run [11:0] pixels, [15:12] colour |
+| Pieces | 32 rows of the cells' pixels |
+
+Both sums, here and in the report, are 32 bits: the sum of the words, and the sum of those sums.
 
 
 ----------------

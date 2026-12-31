@@ -10,11 +10,14 @@ src/
   RC_opensource.sv              top level: PCIE stack, SOC, LEDs
   soc_top.sv                    RISC-V SOC (eduBOS5 or picorv32), drives the AXI-Stream TLP interface
   soc_csr.sv                    wrapper for the PeakRDL-generated CSR block
+  host_mem.sv                   256 KB of host memory for an endpoint's DMA (RC_HOST_MEM only)
   picorv32.CHILI.sv             the alternative RISC-V core (Chili.CHIPS-improved picorv32)
   CPU.eduBOS5/                  the default RISC-V core
   pcie/                         the opensource PCIE stack
+  fpgacapZero/                  the logic analyzer and virtual I/O on JTAG (FCAPZ = 1 only)
 xdc/
   RC.common.xdc                 constraints, all but the GT lane (source of truth)
+  fcapz.xdc                     fpgacapZero's JTAG clock, for the interop build
 RC.opensource.tcl               the Vivado project script behind both wrappers
 ```
 
@@ -22,7 +25,7 @@ Each variant's folder keeps only what differs:
 
 | | RC-direct | RC-switched |
 |---|---|---|
-| GT lanes (XDC) | x4 (default): `GTPE2_CHANNEL_X0Y6`, `X0Y4`, `X0Y5`, `X0Y7`; x1: `X0Y5` | x1: `GTPE2_CHANNEL_X0Y6` |
+| GT lanes (XDC) | x4 (default): `GTPE2_CHANNEL_X0Y6`, `X0Y4`, `X0Y5`, `X0Y7`; x1: `X0Y6`, the connector's lane 0 | x1: `GTPE2_CHANNEL_X0Y6` |
 | Vivado project | `RC-direct.opensource.tcl` -> `xbuild.Vivado-v2024.2/` | `RC-switched.opensource.tcl` -> `xbuild.Vivado-v2024.2/` |
 | Firmware | [`3.sw/RC-direct`](../../3.sw/RC-direct) | [`3.sw/RC-switched`](../../3.sw/RC-switched) |
 

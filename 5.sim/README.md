@@ -11,6 +11,7 @@
   * [What the simulation does](#what-the-simulation-does)
   * [Building and running](#building-and-running)
   * [Sanity and regression](#sanity-and-regression)
+  * [The host memory alone](#the-host-memory-alone)
   * [RC-switched: a switch behind the link](#rc-switched-a-switch-behind-the-link)
   * [WaveCrux decoders](#wavecrux-decoders)
   * [Viewing the TLPs in WaveCrux](#viewing-the-tlps-in-wavecrux)
@@ -353,7 +354,7 @@ Always printed, with no define: the LTSSM state on every transition, `pl_phy_lnk
 
 Two scripts in `5.sim`: [`run-sanity.sh`](run-sanity.sh) and [`run-regression.sh`](run-regression.sh). Run them after `source ../4.build/set-env.sh` (Vivado for XSIM). They print one line per run, keep the logs in `obj/sanity/` and `obj/regression/`, and exit non-zero on a failure. Make variables pass through (`bash run-sanity.sh SEED=2`). A run passes when it exits 0 and ends with its result: `FIRMWARE RESULT 0x0000face (PASS)` with the hard macro (`RC=hm`), `RC MODEL RESULT: PASS` with the RC model (`RC=model`).
 
-**Sanity**, after every change: `bash run-sanity.sh`, eight runs and the SOC bench, about 5 minutes. JanusHDL, Verilator and Icarus must also print the same `===>` lines as XSIM.
+**Sanity**, after every change: `bash run-sanity.sh`, eight runs, the SOC bench and the host-memory bench, about 5 minutes. JanusHDL, Verilator and Icarus must also print the same `===>` lines as XSIM.
 
 ```sh
 make run                          # hard macro + eduBOS5 firmware
@@ -365,13 +366,14 @@ make run RC=model SIM=icarus      # in Icarus
 make run RC=model IFACE=serial    # on the serial line
 make run RC=model SIM_LANES=4     # x4
 bash soc/run-soc.sh all           # the SOC alone, below
+bash host_mem/run-host-mem.sh     # the host memory alone, below
 ```
 
-**Regression**, before a push: `bash run-regression.sh`, 38 checks, about 15 minutes (`JOBS=1`: 37). It runs `JOBS` at a time (`-j N`; default half the cores, at most one per 3 GB of free memory; a run peaks at 1.5 GB, all eight at 10 GB), each in its own `obj/regression/<name>/` (`make RUN_DIR=`), the longest first. `JOBS=1` runs them one by one, here. The sanity runs, and:
+**Regression**, before a push: `bash run-regression.sh`, 39 checks, about 15 minutes (`JOBS=1`: 37). It runs `JOBS` at a time (`-j N`; default half the cores, at most one per 3 GB of free memory; a run peaks at 1.5 GB, all eight at 10 GB), each in its own `obj/regression/<name>/` (`make RUN_DIR=`), the longest first. `JOBS=1` runs them one by one, here. The sanity runs, and:
 
 - Hard macro: Gen1, the speed-change test, x4 at Gen1 and Gen2, `VARIANT=switched`, `PIO_BURST=0` (the board's firmware), `CPU=iss`, `CORE=picorv32`, and the endpoint's faults (`SIM_FAULT=crs`, `late`, `nocpl`).
 - RC model: Gen1, the speed-change test, x4, serial, both PIPE PHYs (`PHY=core`, `PHY=hm`), the literal lab RC (`A7RC=1`), 1000 mixed requests (`MIX=1000`), the same three faults, and `PHY=core` in Verilator and Icarus.
-- `make regress RC=model SEEDS=100`, `make mutants`, and eduBOS5's RV32M and halt benches ([`run-muldiv.sh`](../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-muldiv.sh), [`run-halt.sh`](../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-halt.sh)).
+- `make regress RC=model SEEDS=100`, `make mutants`, and eduBOS5's RV32M and halt benches ([`run-muldiv.sh`](../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-muldiv.sh), [`run-halt.sh`](../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-halt.sh)), and the host-memory bench.
 
 **The SOC alone**, [`soc/run-soc.sh`](soc/run-soc.sh) (Verilator, seconds; from openCologne-PCIE): `soc_top` with a stand-in for the PCIE stack, each test with its own firmware from [`3.sw/tests`](../3.sw/tests):
 
@@ -380,6 +382,21 @@ bash soc/run-soc.sh all           # the SOC alone, below
 | `tx` | `soc_tx` | every `s_axis_tx` beat of 3-DW and 4-DW requests, single and in one batch, from even and odd `tx_payload` entries |
 | `rx` | `soc_rx` | 96 TLPs back to back, more than the RX ring holds (it holds the link off), each sent back as it came |
 | `cpl` | `soc_cpl` | the request layer: a 32-DW burst read answered by two 16-DW CplDs, behind a Message and a stale Completion it must free; a 1-DW read answered with UR; nothing left in the ring |
+
+### The host memory alone
+
+[`host_mem/run-host-mem.sh`](host_mem/run-host-mem.sh) (Verilator, seconds): [`host_mem`](../2.rtl/0.common.opensource/src/host_mem.sv), the RC memory of the interop build (`RC_HOST_MEM`), against a byte model of its memory. `SEED=<n>` repeats a run.
+
+| Phase | Checks |
+|---|---|
+| fill | MWrs of 1 to 128 DWs over the whole memory |
+| mixed | random MWrs and MRds, every BE, CplDs cut at 128 then 256 bytes: Byte Count, Lower Address, data |
+| corners | partial and zero-length BEs, unaligned starts, 1024-DW reads, the top of the memory; 4-DW headers, outside and past the top (UR; the MWr dropped and counted), a poisoned MWr; other TLPs on to the SOC as they came |
+| full | the request queue full while Tx is held |
+| CPU | the CPU's loads and stores beside the TLPs and the SOC's, then the upper half read back. In every phase the SOC's TLPs and the CplDs take turns, each TLP whole |
+| JTAG | the window: dbg_addr to dbg_data, dbg_arg to its register |
+
+The counters and error registers are checked after each phase, and the streams stall at random on every side.
 
 `SIM_FAULT=nocpl` fails by design (no Completion for one request) and is reported as known (`KNOWN` in the script); the script fails only on an unexpected result.
 

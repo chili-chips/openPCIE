@@ -9,4 +9,5 @@
 pcie/mem_if.sv
 ../../../4.build/csr_build/generated-files/csr.sv
 soc_csr.sv
+host_mem.sv
 soc_top.sv

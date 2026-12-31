@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 #
 # RTL lint gate: 4.build/hw_build.openXC7/run-lint.sh: eduBOS5 (the default) x4
-# and x1, and PicoRV32 x4; phases tags, verilator, yosys, reset, init, ram, iob,
+# and x1, PicoRV32 x4, and the interop build (x1, INTEROP=1: host memory and
+# fpgacapZero); phases tags, verilator, yosys, reset, init, ram, iob,
 # strobe, checkrtl and slang. The cdc, check-timing and
 # methodology phases need Vivado; the verible phase is gated in verible.yml.
 # Tools: OSS CAD Suite 2026-12-17 for Yosys with the yosys-slang plugin (the
@@ -123,6 +124,15 @@ jobs:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/x4.picorv32
           CPU: picorv32
+        run: bash 4.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset init ram iob strobe checkrtl slang
+
+      - name: run-lint (x1 interop)
+        if: always()
+        env:
+          YOSYS_ARGS: -m slang
+          LINT_WORK: ${{ runner.temp }}/lint/x1.interop
+          LANES: 1
+          INTEROP: 1
         run: bash 4.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset init ram iob strobe checkrtl slang
 
       - name: Keep the lint reports

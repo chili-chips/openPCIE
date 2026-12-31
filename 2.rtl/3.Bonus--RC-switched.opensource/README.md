@@ -58,7 +58,7 @@ static uint32_t cfg_type(uint32_t type0, uint32_t bus) {
 
 What does differ:
 
-* **The GT lane.** This folder's XDC locks the transceiver to `GTPE2_CHANNEL_X0Y6` (RC-direct: `X0Y5` at x1; at x4, the default, `X0Y6`, `X0Y4`, `X0Y5`, `X0Y7` for lanes 0-3). All other constraints are shared: [lane table](../README.md#common-physical-constraints-xdc).
+* **The GT lane.** This folder's XDC locks the transceiver to `GTPE2_CHANNEL_X0Y6` (RC-direct: `X0Y6` at x1, too; at x4, the default, `X0Y6`, `X0Y4`, `X0Y5`, `X0Y7` for lanes 0-3). All other constraints are shared: [lane table](../README.md#common-physical-constraints-xdc).
 * **The firmware**, below.
 
 ### 2. Firmware: the bring-up sequence
