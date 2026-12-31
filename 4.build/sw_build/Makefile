@@ -97,6 +97,20 @@ ifeq ($(filter 0 1,$(PIO_BURST)),)
 endif
 BURST_CFLAGS = $(if $(filter 1,$(PIO_BURST)),-DPIO_BURST)
 
+INTEROP ?= 0
+ifeq ($(INTEROP),1)
+    ifneq ($(VARIANT)$(PIO_BURST)$(COUNTERS),direct11)
+        $(error INTEROP=1 needs VARIANT=direct, PIO_BURST=1 and COUNTERS=1)
+    endif
+    INTEROP_CFLAGS = -DINTEROP $(if $(filter 1,$(SIM)),-DINTEROP_PIO_ROUNDS=1u -DINTEROP_DMA_ROUNDS=1u -DINTEROP_DMA_BUFS=5u)
+    INTEROP_SRCS   = $(COMMON_DIR)/interop.c
+    ifeq ($(LIVE),1)
+        INTEROP_CFLAGS += -DINTEROP_LIVE
+    endif
+else ifneq ($(INTEROP),0)
+    $(error INTEROP must be 0 or 1, got "$(INTEROP)")
+endif
+
 # ---- Paths ------------------------------------------------------------------
 # Sources live in 3.sw/; this Makefile only builds, it does not hold sources.
 # 3.sw/common/ holds what both variants share (start.S, sections.lds, the PCIe
@@ -135,11 +149,11 @@ ARCH    = -march=rv32i$(MUL_ARCH)$(CNT_ARCH) -mabi=ilp32
 FW_OPT ?= -Os -flto
 # -fno-tree-loop-distribute-patterns: no memset/memcpy calls made out of
 # loops at -O2 and up; there is no libc to link them from
-CFLAGS  = $(ARCH) -ffreestanding -nostdlib -fno-tree-loop-distribute-patterns -I$(COMMON_DIR) $(CSR_CFLAGS) $(SIM_CFLAGS) $(CNT_CFLAGS) $(BURST_CFLAGS) $(FW_OPT)
+CFLAGS  = $(ARCH) -ffreestanding -nostdlib -fno-tree-loop-distribute-patterns -I$(COMMON_DIR) $(CSR_CFLAGS) $(SIM_CFLAGS) $(CNT_CFLAGS) $(BURST_CFLAGS) $(INTEROP_CFLAGS) $(FW_OPT)
 LDFLAGS = -Wl,-Bstatic,-T,$(COMMON_DIR)/sections.lds,--strip-debug
 
 # start.S must come first -- it holds the reset vector.
-SRCS = $(COMMON_DIR)/start.S $(COMMON_DIR)/pcie.c $(SW_DIR)/main.c
+SRCS = $(COMMON_DIR)/start.S $(COMMON_DIR)/pcie.c $(INTEROP_SRCS) $(SW_DIR)/main.c
 
 # The firmware is ALWAYS rebuilt - it takes about a second. make decides what to
 # rebuild from file dates alone, and two things defeat that here:
@@ -154,7 +168,7 @@ SRCS = $(COMMON_DIR)/start.S $(COMMON_DIR)/pcie.c $(SW_DIR)/main.c
 # FORCE on firmware.elf closes both, with no bookkeeping to go wrong.
 FORCE:
 
-DEPS = $(SRCS) $(COMMON_DIR)/pcie.h $(COMMON_DIR)/sections.lds $(CSR_DEPS) FORCE
+DEPS = $(SRCS) $(COMMON_DIR)/pcie.h $(COMMON_DIR)/interop.h $(COMMON_DIR)/sections.lds $(CSR_DEPS) FORCE
 
 # =============================================================================
 # TARGETS
@@ -174,6 +188,8 @@ help:
 	@echo  make SIM=1               short start-up delay, for co-simulation
 	@echo  make MUL=0               RV32I only: no multiply or divide (default MUL=1, rv32im)
 	@echo  make PIO_BURST=1         self-test with a 32-DW burst (default PIO_BURST=0, the AMD PIO endpoint)
+	@echo  make INTEROP=1           the test with openCologne-PCIE and its DMA, with PIO_BURST=1
+	@echo  make LIVE=1              with INTEROP=1: the live demo in place of the test
 	@echo  make info                print the resolved configuration
 	@echo  make clean               remove the three generated files
 	@echo ================================================================

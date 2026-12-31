@@ -266,8 +266,13 @@ module lane_xcvr
 
       .RX_DATA_WIDTH (20),
 
-      .TX_RXDETECT_CFG         (14'd100),
-      .TX_RXDETECT_REF         (3'b011),
+`ifdef RC_HOST_MEM
+      .TX_RXDETECT_CFG        (14'd25),
+      .TX_RXDETECT_REF        (3'b000),
+`else
+      .TX_RXDETECT_CFG        (14'd100),
+      .TX_RXDETECT_REF        (3'b011),
+`endif
       .RX_CM_SEL               (2'd3),
       .RX_CM_TRIM              (4'b1010),
       .TX_EIDLE_ASSERT_DELAY   (3'd2),

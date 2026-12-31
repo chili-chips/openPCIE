@@ -39,7 +39,7 @@ kibot -c openpci2-backplane.kibot.yaml -d production
 - Total power budget: **~70W**, with a guideline of **10W per slot**.
 
 #### Clock Distribution
-- On-board **100MHz PCIE-approved REFCLK Generator** provides the reference clock.
+- On-board **100MHz PCIE-approved REFCLK Generator** provides the reference clock. Its **spread spectrum** is on, at -0.5 %: R16 pulls `SS_SEL_TRI` high. Every card's PLL must follow it. To turn it off, fit R19 (10K to ground) instead of R16.
 - The clock is distributed to all slots via differential buffers (**REFCLK+ / REFCLK-**).
 - The **REFCLK** is only distributed to a slot (both RC and EP) after a device has been inserted and asserts the **CLKREQ#** signal (by driving it to logic low). This feature ensures that clocks are only active when and where needed, thus reducing the power and EMI.
 
@@ -149,7 +149,7 @@ This scenario is the bread-and-butter, the meat of this project. That's what it 
 
 > **Note:** x4 can only be tested in this Direct topology. Behind the switch (Usecase 2) the link is x1. Both the opensource and the AMD RC designs have trained an x4 link; the AMD design is checked in at x1.
 
-This same scenario is also envisioned for testing the interoperability of our [openCologne-PCIE](https://github.com/chili-chips/openCologne-PCIE) EndPoint with Xilinx Artix-7 RootComplex.
+The same setup tests the interoperability of our [openCologne-PCIE](https://github.com/chili-chips/openCologne-PCIE) EndPoint, on a GateMate M.2 card in RC4, with this RootComplex in EP4: PIO, bursts and the EndPoint's DMA pass at Gen1 x1 ([how, and the rates](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md)). RC4 and EP4 are wired straight to each other, so either end may sit in either.
 
 ### Usecase 2: Switched FPGA_RC to FPGA_EP (Gen2 x1)
 

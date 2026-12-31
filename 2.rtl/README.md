@@ -36,6 +36,12 @@ Set them with openXC7 `make LANES=1|4 GEN=1|2`, or in Vivado with `set ::pcie_la
 
 The CPU is set with openXC7 `make CPU=edubos5|edubos5_3stg|picorv32` or Vivado `set ::cpu`. `SOC_CSR_RD_COMB` has no build option: define it by hand.
 
+One more, for the test of an endpoint with DMA. Vivado's `set ::interop 1` sets it ([below](#host-memory-for-an-endpoints-dma)):
+
+| Define | Values | Default | Read in |
+|---|---|---|---|
+| `RC_HOST_MEM` | defined: 256 KB of host memory on the CPU's bus and on PCIe | none; the netlist stays as it was | [`soc_top.sv`](0.common.opensource/src/soc_top.sv), [`RC_opensource.sv`](0.common.opensource/src/RC_opensource.sv), [`pcie`](0.common.opensource/src/pcie) |
+
 ---
 
 ### Common CSR
@@ -218,6 +224,69 @@ IEEE 1800-2009 SystemVerilog. For the opensource RTL and the models that stand i
 - **Clean diffs:** no blank-line or alignment changes beyond what `run-format.sh` makes; check `git diff` before a commit.
 - **Models follow the RTL:** a model keeps the ports, interfaces, structs, loops and names of the RTL it replaces.
 - **Formatting:** run [`run-format.sh`](../4.build/hw_build.openXC7/run-format.sh) last, after lint, before a commit. It puts every `if`, `else`, `always`, `for` and `initial` body in `begin` ... `end`, then runs `verible-verilog-format` with all alignment options set to `align`, `end` and `else` on separate lines, LF endings (flags in the script). A named parameter or port connection has at least one space before its `(`: `.NAME (signal)`. A `logic` declaration next to the `assign` that drives it: in a block of adjacent `logic` and `assign` lines the names share a column, and so do the `=`. A module port list is one alignment: the same direction, type, dimension, name and comment columns in every group of ports. An interface port has no direction: its type starts in the direction column, its name in the name column. Lines are at most 100 columns; wrap by hand. `--check` only lists unformatted files; the `Verible` GitHub Action runs it and the Verible lint.
+
+### Host memory for an endpoint's DMA
+
+Our RC has no DMA of its own and needs none: the endpoint's DMA moves the data. What it needs from the RC is memory to write and read. That is [`host_mem.sv`](0.common.opensource/src/host_mem.sv), in the build for the [interoperability test with openCologne-PCIE](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md).
+
+| What | How |
+|---|---|
+| Memory | 256 KB of block RAM in two 32-bit banks, so a 64-bit beat is written or read every clock at any DW address. At `0x4000_0000`, for the CPU and on PCIe alike |
+| The endpoint's MemWr | go straight into the memory. All other TLPs pass on to the firmware as before |
+| The endpoint's MemRd | queue up to 8, answered in order with CplDs of up to 128 or 256 bytes (a register), cut at that boundary. A request outside the memory gets UR |
+| Transmit | CplDs and the firmware's TLPs take turns, TLP by TLP |
+| Registers | at `0x4080_0000`: DWs, TLPs and clocks of the writes and reads, counted at the TLP interface; errors. The rates come from here |
+| JTAG | a window for the host PC, over fpgacapZero's virtual I/O: it reads the memory, hands a word to the firmware, and starts the RC again |
+| Root Port setup | [`rc_cfg_mgmt.sv`](0.common.opensource/src/pcie/rc_cfg_mgmt.sv) sets the hard macro's own Bus Master Enable, without which it drops an endpoint's Memory requests, and Max_Payload_Size 256 |
+
+**Build** (Vivado, x1 Gen1 on the connector's lane 0), from the wrapper's folder, [`2.RC-direct.opensource`](2.RC-direct.opensource):
+
+```sh
+cat > interop.tcl <<EOF
+set ::interop 1; set ::pcie_lanes 1; set ::pcie_gen 1; set ::build 1
+source RC-direct.opensource.tcl
+EOF
+vivado -mode batch -source interop.tcl      # -> xbuild.Vivado-v2024.2/top.bit
+```
+
+| Variable | What it does |
+|---|---|
+| `::interop 1` | the host memory (`RC_HOST_MEM`), the firmware with [`INTEROP=1`](../3.sw/README.md#5-interoperability-test-with-an-endpoints-dma), and fpgacapZero on JTAG. RC-direct with `::pcie_lanes 1` only |
+| `::live 1` | with it: the firmware of the [live demo](../3.sw/README.md#5-interoperability-test-with-an-endpoints-dma) (`LIVE=1`) in place of the test's |
+| `::build 1` | goes on to the bitstream without the GUI, for any build |
+
+On Windows, Vivado puts a `make` of its own first on `PATH`, and that one runs `cmd`, not `sh`. In Git Bash, name yours first:
+
+```sh
+export MAKE="C:/ProgramData/chocolatey/bin/make.exe PYTHON=python"
+```
+
+**Registers** of the host memory, for the CPU. The rate in steady state is 4 x `dws1` / `clks` bytes a clock:
+
+| Address | | Register |
+|---|---|---|
+| `0x4080_0000` | R | id: "HM" in [31:16], log2 of the memory's bytes in [7:0] |
+| `0x4080_0004` | RW | ctrl: [0] CplDs of 256 bytes, else 128; writing [1] = 1 clears the counters |
+| `0x4080_0008` | R | arg: the 32 bits that the JTAG host set |
+| `0x4080_000C` | R | errs: [15:0] MemRds, [31:16] MemWrs outside the memory |
+| `0x4080_0010`, `14`, `18`, `1C` | R | writes: payload DWs, DWs after the first TLP (`dws1`), clocks from the end of the first TLP to that of the last (`clks`), TLPs |
+| `0x4080_0020`, `24`, `28`, `2C` | R | reads: the same, in CplDs; `2C` counts MemRds |
+
+**JTAG,** through fpgacapZero's virtual I/O in [`RC_opensource.sv`](0.common.opensource/src/RC_opensource.sv):
+
+| Bits | To the RC |
+|---|---|
+| [23:0] | the address to read in the host memory |
+| [31] | holds the RC in reset; released, a new run starts from link training |
+| [63:32] | the word for the firmware (arg) |
+
+| Bits | From the RC |
+|---|---|
+| [31:0] | the DW at that address |
+| [63:32] | the firmware's result |
+| [69:64], [70], [71] | LTSSM state, data link up, PASS |
+
+**The whole interop build** (x1 Gen1, eduBOS5, fpgacapZero, Vivado 2024.2, 2026-12-24): 3,916 LUTs, 5,078 flip-flops, 77 `RAMB36E1`, 64 of them the memory. All timing met, with 7.0 ns to spare on the 62.5 MHz user clock.
 
 ### On-chip debug: fpgacapZero
 

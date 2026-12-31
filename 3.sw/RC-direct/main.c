@@ -41,6 +41,9 @@
 //==========================================================================
 
 #include "pcie.h"
+#ifdef INTEROP
+#include "interop.h"
+#endif
 
 // Memory window the endpoint BARs are placed in: the upper 2 GB of the 32-bit
 // space. BAR0 lands at its base, so the self-test address stays 0x80000000.
@@ -96,17 +99,23 @@ int main(void) {
         halt(RESULT_BURST_FAILED);
     }
 
-    // The same in BAR2, when the endpoint has a 32-bit memory BAR2 placed in
-    // the window: openCologne-PCIE's Burst PIO, served in hardware, next to
-    // its firmware's BAR0 (PLUS_BAR2_BURSTPIO). A 64-bit BAR2 (the pcieVHost
-    // endpoint's, parked above 4 GB) is left out
+    // The same in BAR2, when the endpoint has a memory BAR2 placed in the
+    // window: openCologne-PCIE's Burst PIO, served in hardware, next to its
+    // BAR0 (PLUS_BAR2_BURSTPIO; 64-bit, as it is prefetchable). A BAR2 that
+    // did not fit (the pcieVHost endpoint's) is parked above 4 GB, its lower
+    // half 0, and left out
     uint32_t bar2 = cfg_read32_checked(1, 0, CFG_BAR0 + 8);
 
-    if ((bar2 & 0x7) == 0 && (bar2 & 0xFFFFFFF0) >= WINDOW_BASE) {
-        bar2 &= 0xFFFFFFF0;
+    bar2 = ((bar2 & 0x1) == 0 && (bar2 & 0xFFFFFFF0) >= WINDOW_BASE) ? bar2 & 0xFFFFFFF0 : 0;
+    if (bar2 != 0) {
         if (pcie_burst_test(bar2 + 0x40) != 0 || pcie_perf_test(bar2) != 0) {
             halt(RESULT_BURST_FAILED);
         }
+    }
+#endif
+#ifdef INTEROP
+    if (interop_test(test_addr, bar2) != 0) {
+        halt(RESULT_INTEROP_FAILED);
     }
 #endif
     halt(RESULT_PASS);

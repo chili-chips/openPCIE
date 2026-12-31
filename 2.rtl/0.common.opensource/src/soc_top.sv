@@ -45,8 +45,17 @@ module soc_top
     input  logic        clk,
     input  logic        resetn,
 
+`ifdef RC_HOST_MEM
+    axis_if.master      link_tx,    // TLPs to the PCIE stack
+    axis_if.slave       link_rx,    // TLPs from the PCIE stack
+
+    input  logic [31:0] dbg_addr,
+    input  logic [31:0] dbg_arg,
+    output logic [31:0] dbg_data,
+`else
     axis_if.master      s_axis_tx,  // TLPs to the PCIE stack
     axis_if.slave       m_axis_rx,  // TLPs from the PCIE stack
+`endif
 
     cfg_if.soc          cfg,        // status sideband from the PCIE core
 
@@ -80,7 +89,50 @@ module soc_top
   assign       NC_addr_byte = mem.addr[1:0];
 
   assign is_bridge    = mem.addr[28];
-  assign is_ram       = ~mem.addr[28];
+`ifdef RC_HOST_MEM
+  localparam int HOST_MEM_AW = 18;
+
+  logic                  is_host;
+  logic                  host_rdy;
+  logic [          31:0] host_rdat;
+  logic [31:HOST_MEM_AW] NC_dbg_addr_hi;
+
+  assign is_host        = mem.addr[30];
+  assign is_ram         = ~mem.addr[28] & ~mem.addr[30];
+  assign NC_dbg_addr_hi = dbg_addr[31:HOST_MEM_AW];
+
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W ($bits(pcie_tx_tuser_t))
+  ) s_axis_tx ();
+  axis_if #(
+      .DATA_W (TRN_DATA_W),
+      .USER_W ($bits(pcie_rx_tuser_t))
+  ) m_axis_rx ();
+
+  host_mem #(
+      .MEM_AW (HOST_MEM_AW)
+  ) u_host_mem (
+      .clk    (clk),
+      .resetn (resetn),
+
+      .rx     (link_rx),
+      .rx_soc (m_axis_rx),
+      .tx_soc (s_axis_tx),
+      .tx     (link_tx),
+
+      .sel  (is_host),
+      .mem  (mem),
+      .rdat (host_rdat),
+      .rdy  (host_rdy),
+
+      .dbg_addr (dbg_addr[HOST_MEM_AW-1:0]),
+      .dbg_arg  (dbg_arg),
+      .dbg_data (dbg_data)
+  );
+`else
+  assign is_ram = ~mem.addr[28];
+`endif
 
   // -------------------------------------------------------------------------
   // The CPU -- three interchangeable implementations
@@ -766,9 +818,15 @@ module soc_top
   // the macro discards every TLP.
   assign s_axis_tx.tuser = '0;
 
-  assign mem.rdata       = is_bridge ? bridge_rdat : ram_rdata;
+`ifdef RC_HOST_MEM
+  assign mem.rdata = is_host ? host_rdat : is_bridge ? bridge_rdat : ram_rdata;
 
-  assign mem.ready       = ram_ready | bridge_rdy;
+  assign mem.ready = ram_ready | bridge_rdy | host_rdy;
+`else
+  assign mem.rdata = is_bridge ? bridge_rdat : ram_rdata;
+
+  assign mem.ready = ram_ready | bridge_rdy;
+`endif
 
 endmodule
 

@@ -186,6 +186,25 @@ module pcie_core
       .core_rst_n (core_rst_n)
   );
 
+`ifdef RC_HOST_MEM
+  logic [ 9:0] mgmt_dwaddr;
+  logic [31:0] mgmt_di;
+  logic [ 3:0] mgmt_byte_en_n;
+  logic        mgmt_wr_en_n;
+  logic        mgmt_done_n;
+
+  rc_cfg_mgmt u_rc_cfg_mgmt (
+      .clk   (user_clk),
+      .rst_n (core_rst_n),
+
+      .dwaddr    (mgmt_dwaddr),
+      .di        (mgmt_di),
+      .byte_en_n (mgmt_byte_en_n),
+      .wr_en_n   (mgmt_wr_en_n),
+      .done_n    (mgmt_done_n)
+  );
+`endif
+
   // ---- PCIE_2_1 hard block and its RX/TX buffers
   localparam logic   [11:0] AER_BASE_PTR                            = 12'h000;
   localparam string         AER_CAP_ECRC_CHECK_CAPABLE              = "FALSE";
@@ -912,12 +931,19 @@ module pcie_core
       .DLRSTN (1'b1),
       .PLRSTN (1'b1),
       .PLTRANSMITHOTRST (1'b0),
+`ifdef RC_HOST_MEM
+      .CFGMGMTDI (mgmt_di),
+      .CFGMGMTBYTEENN (mgmt_byte_en_n),
+      .CFGMGMTDWADDR (mgmt_dwaddr),
+      .CFGMGMTWRENN (mgmt_wr_en_n),
+`else
       .CFGMGMTDI ('0),
       .CFGMGMTBYTEENN (4'hF),
       .CFGMGMTDWADDR ('0),
+      .CFGMGMTWRENN (1'b1),
+`endif
       .CFGMGMTWRRW1CASRWN (1'b1),
       .CFGMGMTWRREADONLYN (1'b1),
-      .CFGMGMTWRENN (1'b1),
       .CFGMGMTRDENN (1'b1),
       .CFGERRMALFORMEDN (1'b1),
       .CFGERRCORN (1'b1),
@@ -1101,7 +1127,11 @@ module pcie_core
       .RECEIVEDFUNCLVLRSTN (  /*LINT:OK*/),
       .LNKCLKEN (  /*LINT:OK*/),
       .CFGMGMTDO (  /*LINT:OK*/),
+`ifdef RC_HOST_MEM
+      .CFGMGMTRDWRDONEN (mgmt_done_n),
+`else
       .CFGMGMTRDWRDONEN (  /*LINT:OK*/),
+`endif
       .CFGERRAERHEADERLOGSETN (  /*LINT:OK*/),
       .CFGERRCPLRDYN (  /*LINT:OK*/),
       .CFGINTERRUPTRDYN (  /*LINT:OK*/),

@@ -43,6 +43,8 @@ The register map comes from `../csr_build/generated-files/` (`csr.h`, `csr_top.h
 | `make COUNTERS=0` | waits count loops, for a CPU without `rdcycle` ([below](#timing-the-waits)) |
 | `make MUL=0` | `-march=rv32i`, for a CPU without RV32M (default `MUL=1`: `rv32im`) |
 | `make PIO_BURST=1` | the self-test adds a 32-DW burst check and, RC-direct, the throughput test ([3.sw](../../3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests)); default 0, as the board's endpoint, the AMD PIO example, answers only 1-DW requests. 5.sim builds 1 |
+| `make INTEROP=1 PIO_BURST=1` | after the self-test, the interoperability test with an endpoint's DMA, for an RC with the host memory ([3.sw](../../3.sw/README.md#5-interoperability-test-with-an-endpoints-dma)); RC-direct only |
+| `make INTEROP=1 LIVE=1 PIO_BURST=1` | ... the live demo in place of the test |
 | `make SW_DIR=../../3.sw/tests/soc_tx` | another firmware's `main.c`, e.g. the SOC bench's tests ([5.sim/soc](../../5.sim/soc/run-soc.sh)) |
 | `make OUT=<dir>` | write the three files to `<dir>` instead of this folder |
 | `make info` | print the resolved configuration |
