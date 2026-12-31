@@ -347,6 +347,25 @@ Slot power is not enough to program or run the board. Feed 12 V through a 6-pin 
   </tr>
 </table>
 
+### Interoperability with a GateMate endpoint
+
+Our RC against [openCologne-PCIE](https://github.com/chili-chips/openCologne-PCIE)'s GateMate endpoint on its ULX5M-M2 card, both in the backplane, Gen1 x1, both ends open source. One command loads both FPGAs, runs PIO and DMA both ways, and prints PASS or FAIL. Two demos send pictures from one PC to another over PCIe only ([the test and the demos](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md)).
+
+<div align="center">
+  <img alt="The interoperability setup: a PC drives the Artix-7 RC over a Xilinx Platform Cable USB and fpgacapZero's JTAG window; in the RC, eduBOS5 runs the test and the GateMate endpoint's DMA writes and reads 256 KB of host memory over PCIe Gen1 x1; in the demos a Raspberry Pi Pico reads the GateMate's JTAG pins as SPI, and a second PC shows the picture" src="0.doc/pictures/a7rc-gatemate-interop.drawio.png" width="90%">
+  <br><em>The test and the demos (<a href="0.doc/pictures/a7rc-gatemate-interop.drawio">draw.io source</a>)</em>
+</div>
+
+**eduBOS5 runs the test.** The RC has no DMA of its own: the endpoint's DMA moves the data. Our RISC-V CPU does the rest, from 8 KB of firmware (`make INTEROP=1 PIO_BURST=1`, [3.sw](3.sw/README.md#5-interoperability-test-with-an-endpoints-dma)):
+
+1. **Enumerates** the endpoint: its BARs, Memory Space, Max_Payload_Size.
+2. **Times PIO:** single and burst writes and reads in BAR0 and BAR2.
+3. **Drives the DMA:** the endpoint writes 248 KB into the host memory and reads it back, and its checker compares every pixel. 100 rounds at Max_Payload_Size 128, then 256, then one flipped bit that the checker must find.
+4. **Writes the report** into the host memory, with the endpoint's link counters. The PC reads it over JTAG.
+5. **In the demos,** it takes a picture from the PC, or draws one (640x360, 16 colours) from a short description, for the endpoint's DMA to fetch.
+
+**Results:** 219.2 MB/s into the host memory and 222.3 MB/s out of it, and 34 minutes without an error. The host memory and its JTAG window: [2.rtl](2.rtl/README.md#host-memory-for-an-endpoints-dma).
+
 #### Primary References
 - [PCIE Utils](https://mj.ucw.cz/sw/pciutils)
 - [Debug PCIE issues using 'lspci' and 'setpci'](https://adaptivesupport.amd.com/s/article/1148199?language=en_US)
