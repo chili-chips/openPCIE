@@ -39,7 +39,7 @@ Validated versions. "Board": bitstream tested on hardware; "builds": completes, 
 | AMD Vivado | 2026.2 (2026.1 or later) | co-sim (`xsim`), `run-lint.sh` cdc, check-timing and methodology phases, implementation | runs, checks |
 | PeakRDL | 1.5.0 (3) | CSR RTL, headers, docs | generates |
 | xPack RISC-V GCC | 15.2.0-1 | firmware | board |
-| cppcheck, clang-tidy, clang-format | 2.19.0, 21.1.6, 21.1.8 | [`sw_build/run-fw-qa.sh`](sw_build/run-fw-qa.sh): firmware QA (qa-kit), with the -Os, -O1 and -O2 builds; report only until its findings are cleared (`fw-lite.yml`, `FW_QA_GATE`) | checks |
+| cppcheck, clang-tidy, clang-format | 2.19.0, 21.1.6, 21.1.8 | [`sw_build/run-fw-qa.sh`](sw_build/run-fw-qa.sh): firmware QA (qa-kit), with the -Os, -O1 and -O2 builds; report only until its findings are cleared (`fw-lite.yml`, `FW_GATE_STEPS: none`) | checks |
 | GCC, host | 10+ (4) | co-sim (VProc, pcievhost) | runs |
 | Verilator | 5.055 (devel, master `v5.054-659-g929d7281`, 2026-12-17; CI builds the same) | `run-lint.sh`, `run-lintcrux.sh` | checks |
 | JanusHDL | 0.22.0 | co-sim of the RC model (`make SIM=janushdl RC=model run`); free, closed source | runs: `PHY=none` x1 and x4, `PHY=core` x1 pass |

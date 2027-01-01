@@ -27,6 +27,9 @@ FW_SRCS=$(cd "$REPO" && git ls-files '3.sw/*.c' | tr '\n' ' ')
 FW_CFLAGS="-I3.sw/common -I4.build/csr_build/generated-files -I4.build/csr_build -DCPU_COUNTERS -DPIO_BURST -DINTEROP"
 FW_TIDY_ARGS="-march=rv32im_zicsr -mabi=ilp32 -ffreestanding"
 FW_SYSROOT_GCC_ARGS="-march=rv32im_zicsr -mabi=ilp32"
+# set-env.sh's toolchain (RISCV_PREFIX, a full path) when set, else PATH's
+FW_SYSROOT_GCC=${RISCV_PREFIX:-riscv-none-elf-}gcc
+FW_SIZE=${RISCV_PREFIX:-riscv-none-elf-}size
 FW_CPPCHECK_ARGS="--platform=unix32"
 FW_FORMAT=report
 
@@ -34,6 +37,9 @@ FW_FORMAT=report
 S=4.build/sw_build
 FW_BUILD='make -s -C '$S' FW_OPT="$FW_OPT -flto" OUT="$FW_BLD" &&
   make -s -C '$S' VARIANT=direct PIO_BURST=1 COUNTERS=1 INTEROP=1 FW_OPT="$FW_OPT -flto" OUT="$FW_BLD/interop"'
+# the linker script's stack ASSERT (3.sw/common/sections.lds) is a level that
+# does not fit, as a region overflow is
+FW_NOFIT_RE='less than STACK_MIN bytes of stack'
 FW_OLEVEL_ELF=firmware.elf
 # report only: the linker script holds each image to the SoC memory
 FW_SIZE_CHECKS="$OUT/build-Os/firmware.elf - -
