@@ -30,7 +30,7 @@ Set them with openXC7 `make LANES=1|4 GEN=1|2`, or in Vivado with `set ::pcie_la
 
 | Define | Values | Default | Read in |
 |---|---|---|---|
-| `SOC_EDUBOS5_3STG` | defined: 3-stage eduBOS5 | 2-stage; 3-stage at x4 Gen2 | [`soc_top.sv`](0.common.opensource/src/soc_top.sv) |
+| `SOC_EDUBOS5_3STG` | defined: 3-state eduBOS5 | 2-state; 3-state at x4 Gen2 | [`soc_top.sv`](0.common.opensource/src/soc_top.sv) |
 | `SOC_CPU_PICORV32` | defined: PicoRV32 | eduBOS5 | [`soc_top.sv`](0.common.opensource/src/soc_top.sv) |
 | `SOC_CSR_RD_COMB` | defined: CSR read without output register (experimental) | registered | [`soc_top.sv`](0.common.opensource/src/soc_top.sv) |
 
@@ -108,21 +108,21 @@ Co-simulation is Gen1 only, so only a board test can check this path (pending).
 | x1 Gen1 | 250 MB/s | 64-bit | 62.5 MHz | 1 | co-simulation passes |
 | x1 Gen2 (x1 default) | 500 MB/s | 64-bit | 62.5 MHz | 1 | **works on hardware**; co-simulation passes |
 | x4 Gen1 (default) | 1 GB/s | 64-bit | 125 MHz | 2 | co-simulation passes; Vivado meets timing; not tested on hardware |
-| x4 Gen2 | 2 GB/s | 64-bit | 250 MHz | 3 | Vivado meets timing with the 3-stage eduBOS5 (below); the link trained on hardware before the user-clock fix, TLPs not re-tested |
+| x4 Gen2 | 2 GB/s | 64-bit | 250 MHz | 3 | Vivado meets timing with the 3-state eduBOS5 (below); the link trained on hardware before the user-clock fix, TLPs not re-tested |
 | x4 Gen2 | 2 GB/s | 128-bit | 125 MHz | 3, with `USER_CLK2_DIV2` | not implemented, [open for contribution](../CONTRIBUTING.md) |
 
 Vivado and openXC7 both derive `user_clk` through the MMCM: one constraint set fits all four builds. Build commands: [RC-direct](2.RC-direct.opensource/README.md).
 
-**x4 Gen2 runs the SOC at 250 MHz.** The PCIE core and `trn_bridge` meet it; the SOC needs the 3-stage eduBOS5, the default CPU at x4 Gen2. Vivado 2026.1, `user_clk` at 250 MHz, before the payload windows (with them, 2026.2 and post-route `phys_opt`: WNS +0.036 ns, [4.build](../4.build/README.md#openxc7-timing-closure-gap)):
+**x4 Gen2 runs the SOC at 250 MHz.** The PCIE core and `trn_bridge` meet it; the SOC needs the 3-state eduBOS5, the default CPU at x4 Gen2. Vivado 2026.1, `user_clk` at 250 MHz, before the payload windows (with them, 2026.2 and post-route `phys_opt`: WNS +0.036 ns, [4.build](../4.build/README.md#openxc7-timing-closure-gap)):
 
 | CPU | WNS | Failing paths | Critical path |
 |---|---|---|---|
-| eduBOS5 2-stage | -0.98 ns | 411 | instruction RAM -> register file -> ALU adder |
-| eduBOS5 3-stage, [multicycle paths](0.common.opensource/src/CPU.eduBOS5/README.md#3-stage-multicycle-paths) | -0.38 ns | 63 | ALU -> `next_pc` -> instruction RAM address |
+| eduBOS5 2-state | -0.98 ns | 411 | instruction RAM -> register file -> ALU adder |
+| eduBOS5 3-state, with multicycle constraints | -0.38 ns | 63 | ALU -> `next_pc` -> instruction RAM address |
 | + fetch from `pc + 1`, refetch after a jump | -0.22 ns | | ALU shifter -> register-file write |
 | + shift result registered | **+0.15 ns** | 0 | load data -> register-file write |
 
-The 3-stage costs 1 more cycle per instruction, 2 more per jump or taken branch ([eduBOS5](0.common.opensource/src/CPU.eduBOS5/README.md)). Two other ways to 2 GB/s, both open for contribution:
+The 3-state core costs 1 more cycle per instruction, 2 more per jump or taken branch ([eduBOS5](0.common.opensource/src/CPU.eduBOS5/README.md)). Two other ways to 2 GB/s, both open for contribution:
 
 - a **128-bit `trn_if`** at 125 MHz (USERCLK 250 MHz, USERCLK2 125 MHz): `trn_bridge`, `axis_if` and the SOC's TLP path go 128-bit;
 - the SOC on its own, slower clock, with a clock-crossing FIFO on each AXI-Stream.
@@ -163,7 +163,7 @@ Pin mapping for the `Acorn CLE-215+` on the `openPCIE Backplane`. Every design n
 
 ### Utilization and Timing Stats
 
-openXC7 v1.0.0 (Yosys `read_slang` + nextpnr-himbaechel), part `xc7a200tfbg484-3`, 2026-10-25: **x4 Gen1** (default, eduBOS5 2-stage), x4 Gen2 (`make GEN=2`, eduBOS5 3-stage), x1 Gen2 (`make LANES=1`).
+openXC7 v1.0.0 (Yosys `read_slang` + nextpnr-himbaechel), part `xc7a200tfbg484-3`, 2026-10-25: **x4 Gen1** (default, eduBOS5 2-state), x4 Gen2 (`make GEN=2`, eduBOS5 3-state), x1 Gen2 (`make LANES=1`).
 
 | Resource | x4 Gen1 | x4 Gen2 | x1 Gen2 |
 |---|---|---|---|
@@ -220,7 +220,7 @@ IEEE 1800-2009 SystemVerilog. For the opensource RTL and the models that stand i
 - **Ticks, strobes and clock enables must be flopped:** never `assign tick = (cnt == N-1)`. A compare in its place adds itself to every path the tick enables, and a shared tick fans out wide; a flop is also glitch-free. Logic at the point of use is fine (`if (tick & run)`); a named product (`tick_run = tick & run`) is a tick again. Told by name: `tick`, `*_tick`, `strobe*`, `*_stb`, `*_ce`, `cen`, `clk_en`, `clken`; counters (`tick_cnt`) are not ticks (`run-lint.sh`, strobe phase).
 - **One signal per function:** no `x` plus `x_q` pairs. When a control is registered, the flop is the signal.
 - **Minimal logic:** leave out terms that do not change behaviour, and say why in a comment (e.g. `go2exec` ignores the `SYSTEM` halt).
-- **Assertions:** only under an `ifdef`, and the RTL is never changed for them. Simulation gets SVA, open-source formal gets immediate `assert` with `$past`, and both forms stay ([eduBOS5](0.common.opensource/src/CPU.eduBOS5/README.md#getting-started-with-formal-proving-a-worked-example)). In an RTL file they follow these rules too (`always_ff`, reset instead of initial values). The harnesses in `0.common.opensource/src/CPU.eduBOS5/formal/` are verification code, like `5.sim`.
+- **Assertions:** only under an `ifdef`, and the RTL is never changed for them. Simulation gets SVA, open-source formal gets immediate `assert` with `$past`, and both forms stay ([eduBOS5](0.common.opensource/src/CPU.eduBOS5/README.md)). In an RTL file they follow these rules too (`always_ff`, reset instead of initial values). The harnesses in `0.common.opensource/src/CPU.eduBOS5/formal/` are verification code, like `5.sim`.
 - **Clean diffs:** no blank-line or alignment changes beyond what `run-format.sh` makes; check `git diff` before a commit.
 - **Models follow the RTL:** a model keeps the ports, interfaces, structs, loops and names of the RTL it replaces.
 - **Formatting:** run [`run-format.sh`](../4.build/hw_build.openXC7/run-format.sh) last, after lint, before a commit. It puts every `if`, `else`, `always`, `for` and `initial` body in `begin` ... `end`, then runs `verible-verilog-format` with all alignment options set to `align`, `end` and `else` on separate lines, LF endings (flags in the script). A named parameter or port connection has at least one space before its `(`: `.NAME (signal)`. A `logic` declaration next to the `assign` that drives it: in a block of adjacent `logic` and `assign` lines the names share a column, and so do the `=`. A module port list is one alignment: the same direction, type, dimension, name and comment columns in every group of ports. An interface port has no direction: its type starts in the direction column, its name in the name column. Lines are at most 100 columns; wrap by hand. `--check` only lists unformatted files; the `Verible` GitHub Action runs it and the Verible lint.

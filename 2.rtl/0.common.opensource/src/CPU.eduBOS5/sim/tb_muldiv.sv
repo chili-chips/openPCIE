@@ -3,14 +3,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //==========================================================================
-// RV32M test of eduBOS5 with USE_HW_MUL=1 (run-muldiv.sh). A program loops
+// RV32M test of eduBOS5 with PLUS_HW_MUL=1 (run-muldiv.sh). A program loops
 // over operand pairs in memory, runs all 8 M instructions on each and stores
 // the results; the bench compares them with its own reference. The pairs:
 // every combination of corner values (0, 1, -1, INT_MIN, INT_MAX, ...), then
 // N_RAND random ones. It also checks that each M instruction takes a fixed
 // count of clocks, whatever its operands (RVFI: clocks between retirements).
-// MUL_33X33=1 runs the one-multiply option: the same results, fewer clocks.
-// STORE_WAIT=1: STORE_WAITS_RDY=1 on a bus that holds stores at random.
+// USE_MUL17=1 runs the 17-bit multiplier: the same results, 3 clocks more.
+// STORE_WAIT=1: a bus that holds stores at random; 0 answers each at once.
 // Product reuse (mul/mulh fusion): a second block per vector runs multiplies
 // that must reuse the kept product (same rs1, rs2, not written since) and
 // ones that must not (other kind, rd = rs1, a write or load to rs2), checks
@@ -18,12 +18,14 @@
 //==========================================================================
 module tb_muldiv;
   import edubos5_pkg::*;
-  parameter int EN_WAIT4REGS = 0;
+  parameter int PLUS_3STG = 0;
   parameter bit STORE_WAIT = 1'b0;
   parameter int N_RAND = 2000;
-  parameter bit USE_DSP48E1 = 1'b0;  // 1: needs a DSP48E1 model (run-muldiv.sh)
-  parameter bit MUL_33X33 = 1'b0;  // 1: the product in one 33x33 multiply, 3 clocks fewer
-  parameter bit RF_SYNC_READ = 1'b0;  // 1: needs EN_WAIT4REGS = 1
+  parameter bit USE_MUL17 = 1'b0;  // 1: four 17-bit partial products, 3 clocks more
+  parameter bit USE_BRAMRF = 1'b0;  // 1: needs PLUS_3STG = 1
+  // 1: the fetched word comes late at random, as a cache miss: the 3-state
+  // core waits for it. The 2-state core takes it in one clock
+  parameter bit IMEM_WAIT = (PLUS_3STG == 1);
 
   localparam int N_CORNER = 16;
   localparam int N_VEC = N_CORNER * N_CORNER + N_RAND;
@@ -63,6 +65,7 @@ module tb_muldiv;
 
   cpu_pc_t imem_addr;
   cpu_data_t imem_rdat;
+  logic imem_rdy;
   cpu_addr_t dmem_addr;
   we_bs_t dmem_we;
   cpu_data_t dmem_wdat, dmem_rdat;
@@ -70,11 +73,18 @@ module tb_muldiv;
 
   logic [31:0] mem[MEM_WORDS];
 
-  // IMEM: synchronous read. DMEM: ready the clock after a request, as the SOC
-  // RAM; dmem_rdy only answers a pending read (soc_top.sv, load_wait)
+  // IMEM: synchronous read. DMEM: ready the clock after a request, as
+  // eduSOC's soc_ram.sv; dmem_rdy answers a pending read (load_wait) and a
+  // store, in its request clock unless STORE_WAIT holds it. always,
+  // not always_ff: the initial block below loads mem too (IEEE 1800-2023
+  // 9.2.2.4: what an always_ff writes, no other process does)
   logic ram_ready, load_wait, store_ok;
-  always_ff @(posedge clk) begin
-    imem_rdat <= mem[imem_addr];
+  // IMEM_WAIT: one fetch in 4 is late, garbage meanwhile
+  always @(posedge clk) begin
+    logic ok;
+    ok = !IMEM_WAIT || ($urandom % 4 != 0);
+    imem_rdy  <= ok;
+    imem_rdat <= ok ? mem[imem_addr] : $urandom;
     dmem_rdat <= mem[dmem_addr[31:2]];
     ram_ready <= dmem_vld;
     load_wait <= dmem_vld & (dmem_we == NOWR) & ~ram_ready;
@@ -87,15 +97,14 @@ module tb_muldiv;
       end
     end
   end
-  assign dmem_rdy = (ram_ready & load_wait) | (STORE_WAIT & dmem_vld & (dmem_we != NOWR) & store_ok);
+  assign dmem_rdy = (ram_ready & load_wait)
+                  | (dmem_vld & (dmem_we != NOWR) & (store_ok | ~STORE_WAIT));
 
   edubos5 #(
-      .EN_WAIT4REGS    (EN_WAIT4REGS),
-      .STORE_WAITS_RDY (STORE_WAIT),
-      .USE_HW_MUL      (1'b1),
-      .USE_DSP48E1     (USE_DSP48E1),
-      .MUL_33X33       (MUL_33X33),
-      .RF_SYNC_READ    (RF_SYNC_READ)
+      .PLUS_3STG    (PLUS_3STG),
+      .PLUS_HW_MUL  (1'b1),
+      .USE_MUL17    (USE_MUL17),
+      .USE_BRAMRF (USE_BRAMRF)
   ) uut (
       .clk,
       .arst_n,
@@ -121,8 +130,9 @@ module tb_muldiv;
       .rvfi_mem_rdata,
       .rvfi_mem_wdata,
       .imem_addr,
+      .imem_half (),
       .imem_rdat,
-      .imem_rdy    (1'b1),
+      .imem_rdy,
       .imem_vld,
       .dmem_addr,
       .dmem_we,
@@ -203,35 +213,23 @@ module tb_muldiv;
   // result offsets in a vector (words 2..9) of each funct3, as the program stores them
   localparam int RES_WORD[8] = '{2, 3, 4, 5, 6, 7, 8, 9};
   // clocks of the retired M instructions, by funct3: count, fewest, most
-  int lat_n[8], lat_min[8], lat_max[8];
-  initial begin
-    for (int i = 0; i < 8; i++) begin
-      lat_n[i]   = 0;
-      lat_min[i] = 1 << 30;
-      lat_max[i] = 0;
-    end
-  end
+  int lat_n[8] = '{default: 0}, lat_min[8] = '{default: 1 << 30}, lat_max[8] = '{default: 0};
 
   // the clocks between retirements: by funct3 in the first block (main_lo to
-  // main_hi), by instruction (pc) in the reuse block
+  // main_hi), by instruction (pc) in the reuse block. A clock that waits for
+  // a fetched word (IMEM_WAIT) does not count
   int clocks = 0, since = 0;
   int main_lo, main_hi;  // word addresses of the first block's M instructions
-  int pc_n[PROG_WORDS], pc_min[PROG_WORDS], pc_max[PROG_WORDS];
+  int pc_n[PROG_WORDS] = '{default: 0}, pc_min[PROG_WORDS] = '{default: 1 << 30};
+  int pc_max[PROG_WORDS] = '{default: 0};
   logic pc_hit[PROG_WORDS] = '{default: 1'b0};  // the reuse block: 1 where the product must be reused
   logic [2:0] f3_ret;
   int pc_ret;
   assign f3_ret = rvfi_insn[14:12];
   assign pc_ret = int'(rvfi_pc_rdata[31:2]);
-  initial begin
-    for (int i = 0; i < PROG_WORDS; i++) begin
-      pc_n[i]   = 0;
-      pc_min[i] = 1 << 30;
-      pc_max[i] = 0;
-    end
-  end
   always_ff @(posedge clk) begin
     clocks <= clocks + 1;
-    since  <= rvfi_valid ? 1 : since + 1;
+    since  <= rvfi_valid ? 1 : (imem_vld & ~imem_rdy) ? since : since + 1;
     if (arst_n & rvfi_valid & (rvfi_insn[6:0] == 7'b011_0011) & (rvfi_insn[31:25] == 7'd1)) begin
       if (pc_ret >= main_lo && pc_ret <= main_hi) begin
         lat_n[f3_ret]   <= lat_n[f3_ret] + 1;
@@ -333,8 +331,8 @@ module tb_muldiv;
     #25ns arst_n = 1'b1;
     // halted: the fetch address stands still
     begin
-      int still = 0;
-      cpu_pc_t last = '0;
+      automatic int still = 0;
+      automatic cpu_pc_t last = '0;
       while (still < 100 && clocks < 2_000_000_000) begin
         @(posedge clk);
         still = (imem_addr == last) ? still + 1 : 0;
@@ -393,10 +391,18 @@ module tb_muldiv;
     // reuse block: a hit takes the clocks of the first block's mulh (a hit),
     // a miss those of its mul (a miss)
     $display("reuse: hit %0d clocks, miss %0d clocks", lat_min[1], lat_min[0]);
-    exp = (MUL_33X33 ? 5 : 8) + EN_WAIT4REGS;
+    exp = (USE_MUL17 ? 8 : 5) + PLUS_3STG;
     if (!STORE_WAIT && lat_min[0] != exp) begin
       $display("FAIL: a multiply takes %0d clocks, expected %0d", lat_min[0], exp);
       errors++;
+    end
+    // a divide or remainder: 36 clocks (3-state 37), whatever its kind
+    for (int f3 = 4; f3 < 8; f3++) begin
+      if (!STORE_WAIT && lat_min[f3] != 36 + PLUS_3STG) begin
+        $display("FAIL: funct3 %0d takes %0d clocks, expected %0d", f3, lat_min[f3],
+                 36 + PLUS_3STG);
+        errors++;
+      end
     end
     if (!(lat_min[1] < lat_min[0])) begin
       $display("FAIL: the first block's mulh did not reuse the mul's product");
@@ -419,8 +425,8 @@ module tb_muldiv;
 endmodule : tb_muldiv
 
 // -----------------------------------------------------------------------------
-// Project:     openPCIE
-// Description: NLnet-sponsored open-source implementation
+// Project:     eduBOS5
+// Description: RISC-V CPU for teaching and FPGA SoCs
 // Version:     1.0
 // Date:        Nov 23, 2026
 // -----------------------------------------------------------------------------

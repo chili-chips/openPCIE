@@ -19,12 +19,16 @@
 //==========================================================================
 module tb_halt;
   import edubos5_pkg::*;
-  parameter int EN_WAIT4REGS = 0;
+  parameter int PLUS_3STG = 0;
   parameter bit STORE_WAIT = 1'b0;    // 1: a bus that holds stores at random
-  parameter bit RF_SYNC_READ = 1'b0;  // 1: needs EN_WAIT4REGS = 1
-  parameter bit MUL_33X33 = 1'b0;
+  parameter bit USE_BRAMRF = 1'b0;  // 1: needs PLUS_3STG = 1
+  parameter bit USE_MUL17 = 1'b0;
   parameter int N_PROG = 400;         // programs
   parameter int N_RET = 1500;         // instructions per program, at most
+  parameter bit WAVES = 1'b0;          // 1: the reference core's RVFI to tb_halt.fst (WaveCrux)
+  // 1: the fetched word comes late at random, as a cache miss: the 3-state
+  // core waits for it. The 2-state core takes it in one clock
+  parameter bit IMEM_WAIT = (PLUS_3STG == 1);
 
   localparam int CODE = 400;  // program words, below the 2 KB a jalr from x0 reaches
   localparam int DATA = 64;  // data words
@@ -71,18 +75,22 @@ module tb_halt;
   assign cclk = {clk, clk & ref_en};
 
   for (genvar g = 0; g < 2; g++) begin : g_cpu
-    cpu_pc_t imem_addr, rd_addr;  // rd_addr: the word in imem_rdat
-    cpu_data_t imem_rdat, dmem_wdat, dmem_rdat;
+    cpu_pc_t imem_addr, rd_addr;  // rd_addr: the word in imem_word
+    cpu_data_t imem_rdat, imem_word, imem_junk, dmem_wdat, dmem_rdat;
+    logic imem_rdy;
     cpu_addr_t dmem_addr;
     we_bs_t dmem_we;
     logic dmem_rdy, ram_ready, load_wait, store_ok;
     logic rvfi_valid;
     ret_t r;
 
-    // IMEM: synchronous read, none while halted. DMEM: as tb_muldiv.sv
+    // IMEM: synchronous read, none while halted; IMEM_WAIT: one read in 4
+    // is late, garbage meanwhile. DMEM: as tb_muldiv.sv
     always @(posedge cclk[g]) begin
       if (!halted[g]) begin
-        imem_rdat <= (imem_addr < CODE) ? code[g][imem_addr] : 32'h0000_0073;
+        imem_word <= (imem_addr < CODE) ? code[g][imem_addr] : 32'h0000_0073;
+        imem_rdy  <= !IMEM_WAIT || ($urandom % 4 != 0);
+        imem_junk <= $urandom;
         rd_addr   <= imem_addr;
       end
       dmem_rdat <= data[g][dmem_addr[7:2]];
@@ -98,15 +106,15 @@ module tb_halt;
       end
     end
     assign dmem_rdy = (ram_ready & load_wait)
-                    | (STORE_WAIT & dmem_vld[g] & (dmem_we != NOWR) & store_ok);
+                    | (dmem_vld[g] & (dmem_we != NOWR) & (store_ok | ~STORE_WAIT));
+    assign imem_rdat = imem_rdy ? imem_word : imem_junk;
 
     edubos5 #(
-        .EN_WAIT4REGS    (EN_WAIT4REGS),
-        .STORE_WAITS_RDY (STORE_WAIT),
-        .EN_COUNTERS     (1'b1),
-        .USE_HW_MUL      (1'b1),
-        .MUL_33X33       (MUL_33X33),
-        .RF_SYNC_READ    (RF_SYNC_READ)
+        .PLUS_3STG     (PLUS_3STG),
+        .PLUS_COUNTERS (1'b1),
+        .PLUS_HW_MUL   (1'b1),
+        .USE_MUL17     (USE_MUL17),
+        .USE_BRAMRF  (USE_BRAMRF)
     ) uut (
         .clk            (cclk[g]),
         .arst_n,
@@ -132,8 +140,9 @@ module tb_halt;
         .rvfi_mem_rdata (r.m_rdat),
         .rvfi_mem_wdata (r.m_wdat),
         .imem_addr,
+        .imem_half (),
         .imem_rdat,
-        .imem_rdy       (1'b1),
+        .imem_rdy,
         .imem_vld       (),
         .dmem_addr,
         .dmem_we,
@@ -257,7 +266,7 @@ module tb_halt;
   endfunction
 
   // Another next instruction, for both: w. The reference has read it already,
-  // in the clock its last instruction retired, if that was no 3-stage jump
+  // in the clock its last instruction retired, if that was no 3-state jump
   task automatic patch(logic [31:0] w);
     int at, n;
     n = 0;
@@ -270,7 +279,7 @@ module tb_halt;
     if (at < CODE) begin
       code[0][at] = w;
       code[1][at] = w;
-      if (g_cpu[0].rd_addr == cpu_pc_t'(at)) g_cpu[0].imem_rdat = w;
+      if (g_cpu[0].rd_addr == cpu_pc_t'(at)) g_cpu[0].imem_word = w;
       n_patch++;
     end
   endtask
@@ -284,8 +293,8 @@ module tb_halt;
     #1ns;
     for (int p = 0; p < N_PROG; p++) begin
       halt     = 1'b0;
-      free_run = 1'b0;
-      arst_n   = 1'b0;
+      free_run <= 1'b0;
+      arst_n   <= 1'b0;
       for (int i = 0; i < CODE; i++) begin
         code[0][i] = (i == 0) ? 32'h0000_0F93  // li x31, 0
                    : (i < 8) ? {12'(4 * i), 5'd31, 3'd2, 5'(i), 7'b000_0011}  // lw xi
@@ -297,7 +306,7 @@ module tb_halt;
         data[1][i] = data[0][i];
       end
       repeat (3) @(negedge clk);
-      arst_n = 1'b1;
+      arst_n <= 1'b1;
 
       while (!at_ecall()) begin
         repeat ($urandom % (($urandom % 4 == 0) ? 60 : 6)) @(negedge clk);
@@ -334,7 +343,7 @@ module tb_halt;
       end
 
       // the ecall: the reference gets there too, with the same data
-      free_run = 1'b1;
+      free_run <= 1'b1;
       repeat (2000) @(negedge clk);
       if (halted != 2'b11) fail("the ecall did not stop both cores");
       if (g_cpu[0].uut.pc != g_cpu[1].uut.pc) fail("stopped at different instructions");
@@ -349,11 +358,43 @@ module tb_halt;
              n_patch, errors);
     $finish;
   end
+
+  // WaveCrux (WAVES=1): the reference core's retired instructions under the
+  // riscv-formal RVFI names, which WaveCrux binds by name
+  // (../wavecrux/soc_cpu_view.sv)
+  if (WAVES) begin : g_waves
+    soc_cpu_view cpu_view (
+        .clk       (cclk[0]),
+        .valid     (ret_vld[0]),
+        .order     (ret[0].order),
+        .insn      (ret[0].insn),
+        .trap      (g_cpu[0].uut.rvfi_trap),
+        .halt      (g_cpu[0].uut.rvfi_halt),
+        .intr      (g_cpu[0].uut.rvfi_intr),
+        .rs1_addr  (g_cpu[0].uut.rvfi_rs1_addr),
+        .rs2_addr  (g_cpu[0].uut.rvfi_rs2_addr),
+        .rs1_rdata (g_cpu[0].uut.rvfi_rs1_rdata),
+        .rs2_rdata (g_cpu[0].uut.rvfi_rs2_rdata),
+        .rd_addr   (ret[0].rd),
+        .rd_wdata  (ret[0].rd_wdat),
+        .pc_rdata  (ret[0].pc),
+        .pc_wdata  (ret[0].pc_next),
+        .mem_addr  (ret[0].m_addr),
+        .mem_rmask (ret[0].m_re),
+        .mem_wmask (ret[0].m_we),
+        .mem_rdata (ret[0].m_rdat),
+        .mem_wdata (ret[0].m_wdat)
+    );
+    initial begin
+      $dumpfile("tb_halt.fst");
+      $dumpvars(0, cpu_view);
+    end
+  end
 endmodule : tb_halt
 
 // -----------------------------------------------------------------------------
-// Project:     openPCIE
-// Description: NLnet-sponsored open-source implementation
+// Project:     eduBOS5
+// Description: RISC-V CPU for teaching and FPGA SoCs
 // Version:     1.0
 // Date:        Dec 2, 2026
 // -----------------------------------------------------------------------------

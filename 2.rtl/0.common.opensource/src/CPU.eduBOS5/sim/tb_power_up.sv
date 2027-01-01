@@ -10,9 +10,9 @@
 //==========================================================================
 module tb_power_up;
   import edubos5_pkg::*;
-  parameter int EN_WAIT4REGS = 0;
-  parameter bit USE_HW_MUL = 1'b0;
-  parameter bit RF_SYNC_READ = 1'b0;  // 1: needs EN_WAIT4REGS = 1
+  parameter int PLUS_3STG = 0;
+  parameter bit PLUS_HW_MUL  = 1'b0;
+  parameter bit USE_BRAMRF = 1'b0;  // 1: needs PLUS_3STG = 1
 
   logic clk = 1'b0;
   logic arst_n = 1'b0;
@@ -38,9 +38,9 @@ module tb_power_up;
   logic imem_vld, dmem_strobe, dmem_vld;
 
   edubos5 #(
-      .EN_WAIT4REGS (EN_WAIT4REGS),
-      .USE_HW_MUL   (USE_HW_MUL),
-      .RF_SYNC_READ (RF_SYNC_READ)
+      .PLUS_3STG    (PLUS_3STG),
+      .PLUS_HW_MUL  (PLUS_HW_MUL),
+      .USE_BRAMRF (USE_BRAMRF)
   ) uut (
       .clk,
       .arst_n,
@@ -66,6 +66,7 @@ module tb_power_up;
       .rvfi_mem_rdata,
       .rvfi_mem_wdata,
       .imem_addr,
+      .imem_half (),
       .imem_rdat  (32'h0000_0013),
       .imem_rdy   (1'b1),
       .imem_vld,

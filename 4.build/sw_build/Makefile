@@ -77,7 +77,7 @@ endif
 
 # ---- Multiply and divide ----------------------------------------------------
 # MUL=1 (default): the SOC's CPU has RV32M (soc_top.sv: eduBOS5
-# USE_HW_MUL, PicoRV32 ENABLE_MUL/DIV), the firmware is built for rv32im.
+# PLUS_HW_MUL, PicoRV32 ENABLE_MUL/DIV), the firmware is built for rv32im.
 # MUL=0: RV32I only (SOC_NO_MUL); gcc then needs no libgcc, as the firmware
 # has no multiply or divide it cannot do with shifts. The hardware must match:
 # 5.sim and hw_build.openXC7 pass the same MUL.

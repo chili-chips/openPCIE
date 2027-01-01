@@ -68,7 +68,7 @@
 #         GEN=2 bash run-lint.sh              lint the Gen2 build (default: link_pkg.sv's,
 #                                             Gen1 at x4, Gen2 at x1)
 #         CPU=picorv32 bash run-lint.sh       lint the PicoRV32 build (default edubos5;
-#                                             edubos5_3stg: 3-stage pipeline)
+#                                             edubos5_3stg: 3-state core)
 #         LANES=1 INTEROP=1 bash run-lint.sh  lint the interop build (Vivado's ::interop):
 #                                             RC_HOST_MEM, fpgacapZero (FCAPZ=1), x1 Gen1
 #                                             on the connector's lane 0
@@ -411,9 +411,9 @@ run_reset() {
   "$PYTHON" "$HERE/run-lint-reset.py" reset.json > reset.out 2>> reset.log
   local rc2=$?
   [ $rc2 -eq 0 ] || { failed reset "netlist check exit $rc2"; return; }
-  # eduBOS5 alone with the options no SoC build sets: RV32M (in RTL, the
-  # DSP48E1 is a primitive) and the counters
-  "$YOSYS" $YOSYS_ARGS -q -l reset.cpu.log -p "read_slang --top edubos5 -G USE_HW_MUL=1 -G EN_COUNTERS=1 \
+  # eduBOS5 alone with the option no SoC build sets: RV32M with the 33x33
+  # multiply (USE_MUL17=0); and the counters
+  "$YOSYS" $YOSYS_ARGS -q -l reset.cpu.log -p "read_slang --top edubos5 -G PLUS_HW_MUL=1 -G PLUS_COUNTERS=1 \
       -I src $(echo $EDUBOS5_SV); hierarchy -check -top edubos5; proc; write_json init.cpu.json; flatten; opt_expr; \
       opt_clean; opt_dff; opt_clean; write_json reset.cpu.json" >/dev/null 2>&1
   rc=$?
@@ -436,7 +436,7 @@ run_init() {
         bb.sv $SV $SHIMS; hierarchy -check -top $TOP; proc; write_json init.json" >/dev/null 2>&1
     rc=$?
     [ $rc -eq 0 ] && [ -s init.json ] || { failed init "exit $rc, no netlist"; return; }
-    "$YOSYS" $YOSYS_ARGS -q -l init.cpu.log -p "read_slang --top edubos5 -G USE_HW_MUL=1 -G EN_COUNTERS=1 \
+    "$YOSYS" $YOSYS_ARGS -q -l init.cpu.log -p "read_slang --top edubos5 -G PLUS_HW_MUL=1 -G PLUS_COUNTERS=1 \
         -I src $(echo $EDUBOS5_SV); hierarchy -check -top edubos5; proc; write_json init.cpu.json" >/dev/null 2>&1
     rc=$?
     [ $rc -eq 0 ] && [ -s init.cpu.json ] || { failed init "eduBOS5 RV32M: exit $rc, no netlist"; return; }

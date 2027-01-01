@@ -199,7 +199,7 @@ The ready-made `.wavecrux` sessions open the tracked FSTs, named like the bitstr
 |---|---|---|
 | `models/rv32/src/rv32csr_cpu.cpp` (in `rv32-openpcie.patch`) | the timer-compare check in `process_interrupts()` no longer charges cycles | it added 2 cycles to every instruction |
 | `models/rv32/src/rv32i_cpu.cpp` (in `rv32-openpcie.patch`) | `sw`, `sh` add the store extra cycles | upstream adds the load ones |
-| `models/rv32/usercode/rv32_timing_config.h` | PicoRV32, eduBOS5 2-/3-stage tables measured on the RTL in this SOC | see [Our Local VIP Improvements](#our-local-vip-improvements) |
+| `models/rv32/usercode/rv32_timing_config.h` | PicoRV32, eduBOS5 2-/3-state tables measured on the RTL in this SOC | see [Our Local VIP Improvements](#our-local-vip-improvements) |
 | `models/rv32/usercode/VUserMain0.cpp` | no fetch/load wait states; bus credit; waits for reset release, restarts on reset; RV32I-only fetch filter | see [Our Local VIP Improvements](#our-local-vip-improvements) |
 | `models/soc_cpu.VPROC.native.sv` | 2-clock picorv32 handshake; `!resetn` on VProc interrupt bit 3 | see [Our Local VIP Improvements](#our-local-vip-improvements) |
 
@@ -299,7 +299,7 @@ make gui                            # same, with waveforms
 
 `make` always rebuilds the firmware, into `obj/fw`, with `SIM=1`. That cuts the firmware's 100 ms start-up wait (PCIe asks it of a Root Port) to 75 µs, the Completion wait to 2.18 ms and the CRS retry wait to 374 µs ([`4.build/sw_build`](../4.build/sw_build/README.md#timing-the-waits)); a run then ends in about 0.6 ms, the firmware result at 0.60 ms (0.27 ms with `PIO_BURST=0`, the board's firmware). The tracked `4.build/sw_build/firmware.hex` stays the board build; no simulation touches it.
 
-`COUNTERS=1` (default) gives the CPU its cycle counter, and the firmware times its waits with `rdcycle` (with `CPU=iss`, the ISS's cycle count, from its timing model). `COUNTERS=0` builds neither, and the waits count loops. `MUL=1` (default) gives the CPU RV32M and builds the firmware for `rv32im`; `MUL=0` neither. JanusHDL has no Xilinx models, so with `SIM=janushdl` eduBOS5 multiplies in RTL (`SOC_MUL_RTL`), with the DSP48E1's timing.
+`COUNTERS=1` (default) gives the CPU its cycle counter, and the firmware times its waits with `rdcycle` (with `CPU=iss`, the ISS's cycle count, from its timing model). `COUNTERS=0` builds neither, and the waits count loops. `MUL=1` (default) gives the CPU RV32M and builds the firmware for `rv32im`; `MUL=0` neither.
 
 Make options (`make help` lists them too):
 
@@ -662,7 +662,7 @@ The Endpoint model answers almost at once, so nearly all of the 1 µs round trip
 
 ## The three CPU options
 
-`CPU=` picks what issues the SOC's bus accesses. The rest of the DUT (CSR, PCIE stack, top level) and the test stay the same. `CORE=` picks the RISC-V core: [`edubos5`](../2.rtl/0.common.opensource/src/CPU.eduBOS5) (default, 2-stage), `edubos5_3stg` or `picorv32`.
+`CPU=` picks what issues the SOC's bus accesses. The rest of the DUT (CSR, PCIE stack, top level) and the test stay the same. `CORE=` picks the RISC-V core: [`edubos5`](../2.rtl/0.common.opensource/src/CPU.eduBOS5) (default, 2-state), `edubos5_3stg` or `picorv32`.
 
 | `CPU=` | What sits on VProc node 0 | Executes |
 |---|---|---|
@@ -689,14 +689,14 @@ Vivado XSIM 2026.1, x1 Gen1 runs of the board firmware (`PIO_BURST=0`), October 
 | `CPU=` | Core | Result at (simulated) | Run time, wall clock, relative |
 |---|---|---|---|
 | `rtl` | PicoRV32 | 667.2 µs | 1.3x |
-| `rtl` | eduBOS5 2-stage | **390.2 µs** | 1.0x |
-| `rtl` | eduBOS5 3-stage | 481.2 µs | 1.1x |
+| `rtl` | eduBOS5 2-state | **390.2 µs** | 1.0x |
+| `rtl` | eduBOS5 3-state | 481.2 µs | 1.1x |
 | `iss` | PicoRV32 timing | 663.1 µs (-0.6%) | 1.4x |
-| `iss` | eduBOS5 2-stage timing | 389.6 µs (0.0%) | 1.4x |
-| `iss` | eduBOS5 3-stage timing | 481.1 µs (0.0%) | 1.4x |
+| `iss` | eduBOS5 2-state timing | 389.6 µs (0.0%) | 1.4x |
+| `iss` | eduBOS5 3-state timing | 481.1 µs (0.0%) | 1.4x |
 | `vproc` | native C++, the real firmware | **122.4 µs** | **0.9x** |
 
-The 3-stage results include its jump refetch (1 cycle more per jump or taken branch). Run times are for information only: one batch of single runs (Ryzen 9 6900HX, WSL2, `rtl` eduBOS5 = about 55 s). Wall-clock time varies with host load: two identical `rtl` eduBOS5 runs with `DUMP_VCD` took 54 s and 197 s on the same machine, the same day.
+The 3-state results include its jump refetch (1 cycle more per jump or taken branch). Run times are for information only: one batch of single runs (Ryzen 9 6900HX, WSL2, `rtl` eduBOS5 = about 55 s). Wall-clock time varies with host load: two identical `rtl` eduBOS5 runs with `DUMP_VCD` took 54 s and 197 s on the same machine, the same day.
 
 Use the right mode for the job:
 
@@ -905,8 +905,8 @@ make clean                                                 # Clean all intermedi
 |---|---|
 | `DEFAULT` | default values |
 | `PICORV32` | picoRV32 |
-| `EDUBOS5STG2` | 2-stage [eduBOS5](../2.rtl/0.common.opensource/src/CPU.eduBOS5) |
-| `EDUBOS5STG3` | 3-stage [eduBOS5](../2.rtl/0.common.opensource/src/CPU.eduBOS5) |
+| `EDUBOS5STG2` | 2-state [eduBOS5](../2.rtl/0.common.opensource/src/CPU.eduBOS5) |
+| `EDUBOS5STG3` | 3-state [eduBOS5](../2.rtl/0.common.opensource/src/CPU.eduBOS5) |
 | `IBEXMULSGL` | IBEX, single-cycle multiplier |
 | `IBEXMULFAST` | IBEX, fast multi-cycle multiplier |
 | `IBEXMULSLOW` | IBEX, slow multi-cycle multiplier |
@@ -1018,14 +1018,14 @@ How our co-simulation models differ from upstream, beyond [Local changes](#local
   | Core | linear | jump | load | store |
   |---|---|---|---|---|
   | PicoRV32 (`BARREL_SHIFTER=0`) | 4 | 4 | 8 | 7 |
-  | eduBOS5 2-stage | 2 | 2 | 5 | 2 |
-  | eduBOS5 3-stage | 3 | 4 | 6 | 3 |
+  | eduBOS5 2-state | 2 | 2 | 5 | 2 |
+  | eduBOS5 3-state | 3 | 4 | 6 | 3 |
 
   jump: `jal`, `jalr` and a taken branch. eduBOS5 is exact. PicoRV32 is a fit: it prefetches, and its shifts take 1 cycle per 4 bits or per bit.
 - **Bus credit.** A load or store to the simulation takes real clocks on the VProc bus, but the timing table already counts them. So the ISS takes those clocks (2 per access) off its next synchronisation, and an access costs only its table cycles. No double billing.
 - **2-clock bus.** `soc_cpu.VPROC.native.sv` runs picorv32's handshake: `mem_valid` with the request, `mem_ready` as the ack, one idle cycle after. Was 4 clocks.
 - **Reset input.** `!resetn` drives VProc interrupt bit 3. The ISS starts at reset release, as the RTL core does, and restarts at the reset vector on a new reset.
-- **RV32I only.** The ISS decodes every extension it was built with, but our cores are plain RV32I. For `-V` EDUBOS5STG2, EDUBOS5STG3 and PICORV32, a fetched word outside RV32I (M/A/F/D/C/Zb*, CSR instructions such as `rdcycle`, `fence.i`) becomes an illegal instruction; with `COUNTERS=1` (the default) the counter reads (`rdcycle`, `rdinstret`) are allowed, and with `MUL=1` (the default) RV32M: the ISS reports it and, with `-H`, halts. So firmware built with the wrong `-march` fails in the ISS too, not only on the RTL core. PicoRV32 traps it as well; eduBOS5 halts on an unknown opcode, but runs an unknown variant of a known one as an RV32I operation (a `mul` as an `add`): kept so for a small decoder ([eduBOS5 README](../2.rtl/0.common.opensource/src/CPU.eduBOS5/README.md#bonus-goodies-from-fv)).
+- **RV32I only.** The ISS decodes every extension it was built with, but our cores are plain RV32I. For `-V` EDUBOS5STG2, EDUBOS5STG3 and PICORV32, a fetched word outside RV32I (M/A/F/D/C/Zb*, CSR instructions such as `rdcycle`, `fence.i`) becomes an illegal instruction; with `COUNTERS=1` (the default) the counter reads (`rdcycle`, `rdinstret`) are allowed, and with `MUL=1` (the default) RV32M: the ISS reports it and, with `-H`, halts. So firmware built with the wrong `-march` fails in the ISS too, not only on the RTL core. PicoRV32 traps it as well; eduBOS5 halts on an unknown opcode, but runs an unknown variant of a known one as an RV32I operation (a `mul` as an `add`): kept so for a small decoder ([eduBOS5 README](../2.rtl/0.common.opensource/src/CPU.eduBOS5/README.md#found-by-formal)).
 
 Result: the ISS lands within 0.6% of the RTL core it models ([What they cost](#what-they-cost)).
 

@@ -12,7 +12,7 @@
 #         LANES=1 bash run-leq.sh ...         compare the x1 build (default x4)
 #         GEN=2 bash run-leq.sh ...           compare the Gen2 build (default: link_pkg.sv's)
 #         CPU=picorv32 bash run-leq.sh ...    compare the PicoRV32 build (default edubos5;
-#                                              edubos5_3stg: 3-stage pipeline)
+#                                              edubos5_3stg: 3-state core)
 #         LEQ_EXTRA=<file> bash run-leq.sh ... Yosys commands run after equiv_make,
 #                                              e.g. equiv_add for registers that
 #                                              were regrouped into a struct

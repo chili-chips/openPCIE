@@ -5,7 +5,7 @@
 #
 # eduBOS5 before reset acts, in a 4-state and a 2-state simulator: Icarus
 # Verilog (after sv2v, as Icarus does not read `unique if`) and Verilator.
-# Both pipelines, and the 3-stage with RF_SYNC_READ; `define RISCV_FORMAL
+# Both cores, and the 3-state core with USE_BRAMRF; `define RISCV_FORMAL
 # (RVFI outputs on).
 #
 # usage: [SEED=<n>|off] bash run-power-up.sh
@@ -34,11 +34,11 @@ cd "$W"
 sv2v -DRISCV_FORMAL "${SRC[@]}" > all.v
 # no `timescale in the sources: the simulator command line gives it
 echo "+timescale+1ns/10ps" > timescale.cf
-for cfg in 0:0 1:0 1:1; do  # EN_WAIT4REGS:RF_SYNC_READ
+for cfg in 0:0 1:0 1:1; do  # PLUS_3STG:USE_BRAMRF
   en=${cfg%:*}
   rs=${cfg#*:}
-  echo "== Icarus, EN_WAIT4REGS=$en RF_SYNC_READ=$rs"
-  iverilog -g2012 -c timescale.cf -P tb_power_up.EN_WAIT4REGS=$en -P tb_power_up.RF_SYNC_READ=$rs \
+  echo "== Icarus, PLUS_3STG=$en USE_BRAMRF=$rs"
+  iverilog -g2012 -c timescale.cf -P tb_power_up.PLUS_3STG=$en -P tb_power_up.USE_BRAMRF=$rs \
     -o ivl_$en$rs.vvp all.v
   vvp -n ivl_$en$rs.vvp | grep '^t='
 done
@@ -46,9 +46,9 @@ done
 for cfg in 0:0 1:0 1:1; do
   en=${cfg%:*}
   rs=${cfg#*:}
-  echo "== Verilator, EN_WAIT4REGS=$en RF_SYNC_READ=$rs"
+  echo "== Verilator, PLUS_3STG=$en USE_BRAMRF=$rs"
   verilator --cc --exe --build --prefix Vtb --timing --timescale 1ns/10ps -Wno-fatal -Wno-lint \
-    -Wno-style -DRISCV_FORMAL -GEN_WAIT4REGS=$en -GRF_SYNC_READ=$rs --top-module tb_power_up \
+    -Wno-style -DRISCV_FORMAL -GPLUS_3STG=$en -GUSE_BRAMRF=$rs --top-module tb_power_up \
     -Mdir vl_$en$rs "${SRC[@]}" "$HERE"/vmain.cpp > vl_$en$rs.log 2>&1
   ./vl_$en$rs/Vtb "${VSEED[@]}" | grep '^t='
 done

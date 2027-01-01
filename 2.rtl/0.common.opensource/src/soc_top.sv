@@ -137,11 +137,11 @@ module soc_top
   // -------------------------------------------------------------------------
   // The CPU -- three interchangeable implementations
   //
-  //   default             : the eduBOS5 RTL core (CPU.eduBOS5/), 2-stage
-  //                         pipeline, executing firmware.hex out of the RAM
-  //                         below; `define SOC_EDUBOS5_3STG for 3-stage.
-  //                         With it, `define SOC_EDUBOS5_RF_SYNC reads the
-  //                         register file on a clock (block RAM, GateMate).
+  //   default             : the eduBOS5 RTL core (CPU.eduBOS5/), 2-state,
+  //                         executing firmware.hex out of the RAM below;
+  //                         `define SOC_EDUBOS5_3STG for 3-state. With it,
+  //                         `define SOC_EDUBOS5_RF_SYNC puts the register
+  //                         file in block RAM (GateMate).
   //   `define SOC_CPU_PICORV32 : the picorv32 RTL core, same RAM and
   //                         firmware.hex.
   //   `define SOC_CPU_VPROC : the VProc virtual processor, so that a native
@@ -173,7 +173,8 @@ module soc_top
 `endif
 
   // RV32M, multiply and divide: the firmware is built for rv32im. eduBOS5
-  // multiplies in one DSP48E1, PicoRV32 in its PCPI multiplier and divider.
+  // multiplies in one DSP48E1 (USE_MUL17), PicoRV32 in its PCPI multiplier
+  // and divider.
   // `define SOC_NO_MUL: RV32I only (make MUL=0 builds both)
 `ifdef SOC_NO_MUL
   localparam bit CPU_MUL = 1'b0;
@@ -233,15 +234,17 @@ module soc_top
   );
 `else
   // eduBOS5 is Harvard: it fetches through a second, read-only port of the RAM
-  // (below), which answers in one cycle as eduBOS5 expects; its data bus is the
-  // memory interface. Its stores are one-cycle requests that do not wait for
-  // ready, so the ready a store gets back, one cycle later, must not reach it:
-  // eduBOS5 would take it for the data of a load that follows. Only the ready
-  // of a load still waiting for its data goes through.
+  // (below), which answers in one cycle (imem_rdy high); its data bus is the
+  // memory interface. A store waits for dmem_rdy. The RAM and the CSR take a
+  // write in its request cycle, so the store gets its ready there: no clock
+  // lost. The ready they send back one cycle later must not reach the core:
+  // it would take it for the data of a load that follows. Only the ready of a
+  // load still waiting for its data goes through.
   cpu_pc_t        imem_addr;
   logic    [18:0] NC_imem_addr_hi;  // the RAM decodes [12:2]
   logic    [31:0] imem_rdat;
   logic           load_wait;
+  logic           store_rdy;
   logic           edubos5_rdy;
 
   assign NC_imem_addr_hi = imem_addr[31:13];
@@ -255,48 +258,46 @@ module soc_top
     end
   end
 
+  // a store: done in its request cycle
+  assign store_rdy = mem.valid & (mem.wstrb != '0);
+
   generate
     if (CSR_RD_FLOP == 1'b1) begin : g_rdy_flop
-      assign edubos5_rdy = mem.ready & load_wait;
+      assign edubos5_rdy = mem.ready & load_wait | store_rdy;
     end
     else begin : g_rdy_comb
       // the CSR answers in the load's request cycle, the RAM one cycle later
-      assign edubos5_rdy = mem.ready & (load_wait | mem.valid & mem.wstrb == '0);
+      assign edubos5_rdy = mem.ready & (load_wait | mem.valid & mem.wstrb == '0) | store_rdy;
     end
   endgenerate
 
 `ifdef SOC_EDUBOS5_3STG
-  localparam int EDUBOS5_WAIT4REGS = 1;  // 3-stage pipeline
+  localparam int EDUBOS5_3STG = 1;  // 3-state core
 `else
-  localparam int EDUBOS5_WAIT4REGS = 0;  // 2-stage pipeline
+  localparam int EDUBOS5_3STG = 0;  // 2-state core
 `endif
 
 `ifdef SOC_EDUBOS5_RF_SYNC
-  localparam bit EDUBOS5_RF_SYNC = 1'b1;  // register file in block RAM (3-stage)
+  localparam bit EDUBOS5_BRAMRF = 1'b1;  // register file in block RAM (3-state)
 `else
-  localparam bit EDUBOS5_RF_SYNC = 1'b0;  // register file in LUT RAM
-`endif
-
-  // RV32M in one DSP48E1. SOC_MUL_RTL: the multiply in plain RTL, same timing
-  // (a simulator without the Xilinx models)
-`ifdef SOC_MUL_RTL
-  localparam bit CPU_MUL_DSP = 1'b0;
-`else
-  localparam bit CPU_MUL_DSP = 1'b1;
+  localparam bit EDUBOS5_BRAMRF = 1'b0;  // register file in LUT RAM
 `endif
 
   edubos5 #(
-      .EN_WAIT4REGS (EDUBOS5_WAIT4REGS),
-      .RF_SYNC_READ (EDUBOS5_RF_SYNC),
-      .EN_COUNTERS  (CPU_COUNTERS),
-      .USE_HW_MUL   (CPU_MUL),
-      .USE_DSP48E1  (CPU_MUL_DSP)
+      .PLUS_3STG     (EDUBOS5_3STG),
+      .USE_BRAMRF    (EDUBOS5_BRAMRF),
+      .PLUS_COUNTERS (CPU_COUNTERS),
+      .PLUS_HW_MUL   (CPU_MUL),
+      .USE_MUL17     (1'b1)             // four 17-bit products: one DSP48E1, for 250 MHz
   ) cpu (
       .clk         (clk),
       .arst_n      (resetn),
+      .irq_timer   (1'b0),           // PLUS_IRQ is 0
+      .irq_ext     (1'b0),
       .imem_addr   (imem_addr),
+      .imem_half   (  /*LINT:OK*/),  // PLUS_RVC is 0: whole words
       .imem_rdat   (imem_rdat),
-      .imem_rdy    (1'b1),
+      .imem_rdy    (1'b1),           // the word comes in one cycle
       .imem_vld    (  /*LINT:OK*/),  // the RAM read port needs no request
       .dmem_addr   (mem.addr),
       .dmem_we     (mem.wstrb),
@@ -306,7 +307,9 @@ module soc_top
       .dmem_rdy    (edubos5_rdy),
       .dmem_vld    (mem.valid),
       .halt        (1'b0),           // only the CPU writes the RAM: nothing to stop it for
-      .halted      (  /*LINT:OK*/)   // halt is never requested
+      .halted      (  /*LINT:OK*/),  // halt is never requested
+      .cfu_req     (  /*LINT:OK*/),  // PLUS_CFU is 0
+      .cfu_rsp     ('0)
   );
 `endif
 

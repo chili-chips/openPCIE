@@ -30,7 +30,7 @@ Width and speed are `PCIE_LANES` and `PCIE_GEN`, read by [`link_pkg.sv`](../0.co
 | Vivado | `RC-direct.opensource.tcl` | `set ::pcie_gen 2` before sourcing it | `set ::pcie_lanes 1` before sourcing it |
 | `run-lint.sh`, `run-leq.sh` | default | `GEN=2` | `LANES=1` |
 
-They also set the user clock ([Link width, speed and user clock](../README.md#link-width-speed-and-user-clock)). CPU: openXC7 `make CPU=edubos5|edubos5_3stg|picorv32`, Vivado `set ::cpu ...`. Default: the 2-stage eduBOS5; at x4 Gen2 the 3-stage, which 250 MHz needs, with its multicycle constraint [`edubos5.3STG-ONLY.mcp.tcl`](../0.common.opensource/src/CPU.eduBOS5/edubos5.3STG-ONLY.mcp.tcl).
+They also set the user clock ([Link width, speed and user clock](../README.md#link-width-speed-and-user-clock)). CPU: openXC7 `make CPU=edubos5|edubos5_3stg|picorv32`, Vivado `set ::cpu ...`. Default: the 2-state eduBOS5; at x4 Gen2 the 3-state, which 250 MHz needs.
 
 ---
 

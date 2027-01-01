@@ -76,7 +76,7 @@ set pcie_gen [expr { [info exists ::pcie_gen] ? $::pcie_gen : ($pcie_lanes == 4 
 if { $pcie_gen ni {1 2} } {
   return -code error "pcie_gen must be 1 or 2, got \"$pcie_gen\""
 }
-# Default CPU: the 3-stage eduBOS5 at x4 Gen2 (250 MHz user clock), else the 2-stage
+# Default CPU: the 3-state eduBOS5 at x4 Gen2 (250 MHz user clock), else the 2-state
 set cpu_def [expr { $pcie_lanes == 4 && $pcie_gen == 2 ? "edubos5_3stg" : "edubos5" }]
 set cpu [expr { [info exists ::cpu] ? $::cpu : $cpu_def }]
 if { $cpu ni {edubos5 edubos5_3stg picorv32} } {
@@ -121,8 +121,6 @@ set cpu_v  [list {*}[lmap f {edubos5_pkg.sv edubos5_rf.sv edubos5_alu.sv edubos5
                  "$src_dir/picorv32_pcpi_mul.sv" \
                  "$src_dir/picorv32_pcpi_div.sv"]
 set cpu_defines [dict get {edubos5 {} edubos5_3stg SOC_EDUBOS5_3STG picorv32 SOC_CPU_PICORV32} $cpu]
-# The 3-stage pipeline's multicycle paths, implementation only (post-synthesis names)
-set mcp_xdc [expr { $cpu eq "edubos5_3stg" ? "$src_dir/CPU.eduBOS5/edubos5.3STG-ONLY.mcp.tcl" : "" }]
 set host_sv   [expr { $interop ? [list "$src_dir/host_mem.sv"] : {} }]
 set fcapz_dir "$src_dir/fpgacapZero"
 set fcapz_v   [expr { $interop ? [lsort [glob -nocomplain $fcapz_dir/*.v]] : {} }]
@@ -165,7 +163,7 @@ set hex_file "$fw_dir/firmware.hex"
 
 # ---- Check everything exists before Vivado is even started ------------------
 set missing {}
-foreach f [concat [list $top_sv $soc_sv $hex_file] $cpu_v $xdc_files $mcp_xdc $csr_files $host_sv $fcapz_xdc] {
+foreach f [concat [list $top_sv $soc_sv $hex_file] $cpu_v $xdc_files $csr_files $host_sv $fcapz_xdc] {
   if { ![file isfile $f] } { lappend missing $f }
 }
 if { ![file isdirectory $pcie_dir] } { lappend missing "$pcie_dir (folder)" }
@@ -233,10 +231,6 @@ add_files -fileset constrs_1 -norecurse $xdc_files
 foreach f $xdc_files {
   set_property file_type "XDC" [get_files [file normalize $f]]
 }
-if { $mcp_xdc ne "" } {
-  add_files -fileset constrs_1 -norecurse $mcp_xdc
-  set_property USED_IN_SYNTHESIS false [get_files [file normalize $mcp_xdc]]
-}
 if { $fcapz_xdc ne "" } {
   add_files -fileset constrs_1 -norecurse $fcapz_xdc
   set_property USED_IN_SYNTHESIS false [get_files [file normalize $fcapz_xdc]]
@@ -269,7 +263,7 @@ puts "  top       : RC_opensource"
 puts "  src/pcie  : [llength $svfiles] .sv  +  [llength $vfiles] .v   (0.common.opensource)"
 puts "  src/      : CPU.eduBOS5/, picorv32.CHILI.sv, soc_top.sv, RC_opensource.sv"
 puts "  csr       : PeakRDL -- csr_pkg.sv, csr.sv, soc_csr.sv"
-puts "  xdc       : [join [lmap f [concat $xdc_files $mcp_xdc $fcapz_xdc] {file tail $f}] {, }]"
+puts "  xdc       : [join [lmap f [concat $xdc_files $fcapz_xdc] {file tail $f}] {, }]"
 puts "  firmware  : $hex_file"
 puts "--------------------------------------------------------------"
 puts " Open the .xpr in the Vivado GUI, then:"

@@ -39,11 +39,10 @@ case "${1:-}" in
   *) sed -n '8,15p' "$0"; exit 2 ;;
 esac
 
-# SOC_MUL_RTL: eduBOS5 multiplies in RTL, as Verilator has no DSP48E1 model;
 # -j: verilate and compile on SOC_JOBS cores (default 0: every core;
 # Verilator's own default is one)
 verilator --cc --exe --build --prefix Vtb -j "${SOC_JOBS:-0}" --timing --trace-fst -Wno-fatal -Wno-lint -Wno-style --timescale 1ns/10ps \
-  --assert -DSOC_MUL_RTL --top-module tb_soc --Mdir "$B/obj" -o Vtb_soc \
+  --assert --top-module tb_soc --Mdir "$B/obj" -o Vtb_soc \
   $SRC "$E/sim/vmain.cpp" > "$B/build.log" 2>&1 ||
   { tail -20 "$B/build.log"; exit 1; }
 

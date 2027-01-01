@@ -83,6 +83,17 @@ slang ^csr\.sv:[0-9]+:[0-9]+: warning: shift count of .32.d1. overflows 1-bit op
 # (user, 2026-11-27): the tlp_type codes
 verilator ^%Warning-UNUSEDPARAM: src/pcie/pcie_pkg\.sv:[0-9]+:[0-9]+: Parameter is not used: 'TLP_TYPE_(CPL|CFG)'$
 
+# eduBOS5's RAM styles are read in an attribute, which Verilator does not
+# count as a use
+verilator ^%Warning-UNUSEDPARAM: src/CPU\.eduBOS5/edubos5_rf\.sv:[0-9:]+ .*'(RAM_STYLE|GW_STYLE)'$
+# eduBOS5 PLUS_RVC's immediate functions take their whole 16-bit format, as
+# the ISA draws it, and read only the immediate's fields; rvc_rs2 (c) takes
+# the whole instruction and reads only the rs2 fields
+verilator ^%Warning-UNUSEDSIGNAL: src/CPU\.eduBOS5/edubos5_pkg\.sv:[0-9:]+ Bits of function variable are not used: '(ci|cb|ciw|cl|cs|css|cj|c)'
+# eduBOS5's package with PicoRV32 (CPU=picorv32): the core's own constants
+# go unread
+verilator ^%Warning-UNUSEDPARAM: src/CPU\.eduBOS5/edubos5_pkg\.sv:[0-9:]+ Parameter is not used: '(PLUS_RTOS|M_MODE)'$
+
 # PIPE clock mux select: pipe_clk_sel_q drives the BUFGCTRL S0/S1 that switch
 # pipe_clk between 125 and 250 MHz; the XDC false-paths S0/S1 and makes the
 # two muxed clocks physically exclusive, as in Xilinx's pipe_clock

@@ -45,7 +45,7 @@ Validated versions. "Board": bitstream tested on hardware; "builds": completes, 
 | Verible | v0.0-4302-gc6b29d62 | `run-format.sh`, `run-lint.sh`, `run-lintcrux.sh` | formats, checks |
 | checkrtl (Yosys plugin, chipsalliance/uhdm2rtlil) | `80c03eb8` (2026-12-18), built for the Yosys in use; CI builds the same for OSS CAD Suite 2026-12-17 | `run-lint.sh` checkrtl phase: clock and reset crossings, the clocks against the XDC | checks |
 | LintCrux CLI | 2.0.0 (free), with svlint v0.9.5 and slang from OSS CAD Suite 2026-12-17 | [`run-lintcrux.sh`](lintcrux_build/run-lintcrux.sh): Verilator, Verible, slang and svlint in one run, gated by an empty baseline (`lintcrux.yml`, SARIF to code scanning) | checks |
-| ABC (`yosys-abc`) | 1.01, in the OSS CAD Suite's Yosys 0.72+25 (`6655329b`) | formal: the eduBOS5 multicycle miter, bounded runs (`bmc3`); the proof itself is Yosys `sat`, k-induction | checks |
+| ABC (`yosys-abc`) | 1.01, in the OSS CAD Suite's Yosys 0.72+25 (`6655329b`) | formal: the engine of riscv-formal's checks on eduBOS5 (`bmc3`) | checks |
 | SymbiYosys (`sby`) | v0.69 | formal: riscv-formal on eduBOS5, with ABC `bmc3` | checks |
 | Z3 | 5.3.1 (pip `z3-solver`) | formal: replays a riscv-formal failure | runs |
 | WaveCrux Pro | 1.1.1 | waveforms, RISC-V decoding (built in) | runs |
@@ -144,7 +144,7 @@ In [`hw_build.openXC7`](./hw_build.openXC7) ([README](./hw_build.openXC7/README.
 | Build | Chain | Output |
 |---|---|---|
 | `make` | `yosys` (`read_slang`, no sv2v) -> `nextpnr-himbaechel` -> `fasm2frames` -> `xc7frames2bit` (1) | `build_artifacts/top.x4g1.direct.bit` |
-| `make GEN=2` | same, x4 Gen2, 3-stage eduBOS5; misses 250 MHz ([timing gap](#openxc7-timing-closure-gap)) | `build_artifacts/top.x4g2.direct.bit` |
+| `make GEN=2` | same, x4 Gen2, 3-state eduBOS5; misses 250 MHz ([timing gap](#openxc7-timing-closure-gap)) | `build_artifacts/top.x4g2.direct.bit` |
 | `make LANES=1` | same, x1 link | `build_artifacts/top.x1g2.direct.bit` |
 | `make FRONTEND=sv2v` | `sv2v` -> `yosys` -> `nextpnr-himbaechel` -> `fasm2frames` -> `xc7frames2bit` (1) | `build_artifacts/work/x4g1.direct.sv2v/top.x4g1.direct.bit` |
 
@@ -158,13 +158,13 @@ Add `VARIANT=switched` for RC-switched: `build_artifacts/top.x1g2.switched.bit`.
 
 The same RTL that closes in Vivado misses timing in openXC7 at x4 Gen2. `user_clk`, which clocks the SOC and the TLP interface:
 
-| Build, `user_clk` target | Vivado 2026.2 | openXC7 main (2026-11-27, seed 3) |
+| Build, `user_clk` target | Vivado 2026.2 | openXC7 main, seed 3 |
 |---|---|---|
-| x4 Gen2, 250 MHz | **meets**, WNS +0.036 ns | **152 MHz**, misses (seeds 1-3: 116-152) |
+| x4 Gen2, 250 MHz | **meets**, WNS +0.036 ns | **148 MHz**, misses |
 | x4 Gen1, 125 MHz | meets | 139 MHz, meets |
 | x1 Gen2, 62.5 MHz | meets | 121 MHz, meets |
 
-- **Multicycle paths.** nextpnr cannot apply the eduBOS5 3-stage multicycle paths ([nextpnr#182](https://github.com/openXC7/nextpnr/issues/182)). Vivado takes them from `edubos5.3STG-ONLY.mcp.tcl`. The critical path starts at the CPU's data address, routed across 24 rows.
+- **Routing.** The critical path runs from eduBOS5's ALU (its registered subtract) through 6 LUTs: 6.75 ns, 80% of it routing; two nets cross 29 and 24 rows.
 - **No physical optimisation after routing.** Vivado's last 0.119 ns came from post-route `phys_opt` (in `RC.opensource.tcl`), on 2 cells. nextpnr has none: proposed as [openXC7/nextpnr#251](https://github.com/openXC7/nextpnr/issues/251) and [YosysHQ/nextpnr#1954](https://github.com/YosysHQ/nextpnr/issues/1954).
 - **`make TIMING_OPT=3`** runs openXC7's critical-path placement pass (`-o timing-opt`): seed 2 163.43 MHz (+9%), seed 3 164.77 MHz (+8%), seed 1 101.69 MHz (-12%). Not enough, and not stable.
 - **Block RAM reads** are now timed ([nextpnr#190](https://github.com/openXC7/nextpnr/pull/190)); since the SOC's 250 MHz fixes they are no longer the critical path.

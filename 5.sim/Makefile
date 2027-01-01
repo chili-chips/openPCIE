@@ -267,7 +267,7 @@ endif
 # socket of soc_top.sv changes. See models/soc_cpu.VPROC.native.sv.
 CPU             ?= rtl
 
-# The RISC-V core: edubos5 (2-stage), edubos5_3stg or picorv32. The default
+# The RISC-V core: edubos5 (2-state), edubos5_3stg or picorv32. The default
 # follows the bitstreams: edubos5_3stg at x4 Gen2, edubos5 otherwise.
 # CPU=rtl builds that core; CPU=iss uses its timing model (-V in vusermain.cfg).
 CORE_DEF         = $(if $(and $(filter 4,$(SIM_LANES)),$(filter 2,$(SIM_GEN))),edubos5_3stg,edubos5)
@@ -309,17 +309,13 @@ ifeq ($(COUNTERS),0)
 endif
 
 # MUL=1 (default): RV32M in the CPU and an rv32im firmware; 0: RV32I only
-# (SOC_NO_MUL). JanusHDL has no Xilinx models: there eduBOS5 multiplies in
-# RTL (SOC_MUL_RTL), with the DSP48E1's registers and timing
+# (SOC_NO_MUL)
 MUL             ?= 1
 ifeq ($(filter 0 1,$(MUL)),)
   $(error MUL must be 0 or 1 (got "$(MUL)"))
 endif
 ifeq ($(MUL),0)
   CPUDEFINE     += --define SOC_NO_MUL
-endif
-ifeq ($(SIM),janushdl)
-  CPUDEFINE     += --define SOC_MUL_RTL
 endif
 
 # PIO_BURST=1 (default here; the board build is PIO_BURST=0): the firmware's

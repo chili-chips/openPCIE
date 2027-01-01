@@ -131,7 +131,7 @@ ifeq ($(filter 1 4,$(LANES)),)
 endif
 
 # ---- CPU --------------------------------------------------------------------
-# edubos5 (src/CPU.eduBOS5, 2-stage), edubos5_3stg or picorv32; see
+# edubos5 (src/CPU.eduBOS5, 2-state), edubos5_3stg or picorv32; see
 # soc_top.sv. Default: edubos5_3stg at x4 Gen2 (250 MHz user clock),
 # else edubos5
 CPU_DEF = $(if $(and $(filter 4,$(LANES)),$(filter 2,$(GEN))),edubos5_3stg,edubos5)
@@ -526,7 +526,7 @@ $(WORK)/top.fasm: $(WORK)/top.json $(CHIPDB)/$(PART).bin $(XDC_FILE) $(if $(filt
 	@$(if $(filter 1,$(FCAPZ)),cat $(XDC_FILE) fcapz.xdc > $(PNR_XDC))
 	@# --timing-allow-fail is INTENTIONAL: a timing miss must not stop the build.
 	@# The achieved clocks are printed after P&R; x4 Gen2 misses its 250 MHz
-	@# user_clk because nextpnr cannot apply the eduBOS5 multicycle paths (#110).
+	@# user_clk (4.build/README.md: openXC7 timing closure gap).
 	@#
 	@# The exit status is captured DIRECTLY, without piping into tee. Do not rely
 	@# on  set -o pipefail : make uses /bin/sh, which on Ubuntu is dash and does

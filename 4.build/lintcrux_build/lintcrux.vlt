@@ -34,6 +34,15 @@ lint_off -rule UNUSEDSIGNAL -file "*/src/pcie/pipe_if.sv" -match "Bits of signal
 lint_off -rule UNUSEDPARAM -file "*/src/pcie/pcie_pkg.sv" -match "Parameter is not used: 'TLP_TYPE_CPL'"
 lint_off -rule UNUSEDPARAM -file "*/src/pcie/pcie_pkg.sv" -match "Parameter is not used: 'TLP_TYPE_CFG'"
 
+// eduBOS5: RAM styles are read in an attribute; PLUS_RVC's immediate
+// functions take the whole 16-bit format and read only its immediate
+lint_off -rule UNUSEDPARAM -file "*/CPU.eduBOS5/edubos5_rf.sv" -match "*'RAM_STYLE'"
+lint_off -rule UNUSEDPARAM -file "*/CPU.eduBOS5/edubos5_rf.sv" -match "*'GW_STYLE'"
+lint_off -rule UNUSEDSIGNAL -file "*/CPU.eduBOS5/edubos5_pkg.sv" -match "Bits of function variable are not used: *"
+// eduBOS5's package with PicoRV32: the core's own constants go unread
+lint_off -rule UNUSEDPARAM -file "*/CPU.eduBOS5/edubos5_pkg.sv" -match "Parameter is not used: 'PLUS_RTOS'"
+lint_off -rule UNUSEDPARAM -file "*/CPU.eduBOS5/edubos5_pkg.sv" -match "Parameter is not used: 'M_MODE'"
+
 // PeakRDL regblock output (generated)
 lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'decoded_err'"
 lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'is_valid_addr'"
