@@ -31,10 +31,10 @@ RV32IM without C (`MUL=1`, the default; no compressed instructions), `-Os -flto`
 
 | Firmware | Code (`.text`) | Read-only data | Data (`.data` + `.bss`) | Stack, worst case | Of the 8 KB RAM |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `RC-direct` | 1,464 B | 0 B | 4 B | 144 B | 20% |
-| `RC-switched` | 2,516 B | 0 B | 4 B | 224 B | 33% |
+| `RC-direct` | 1,440 B | 0 B | 4 B | 144 B | 19% |
+| `RC-switched` | 2,484 B | 0 B | 4 B | 224 B | 33% |
 
-Board build (`PIO_BURST=0`), 2026-11-27. The leaf `request()` (below) took about 130 B off each; the `0xBAD00005` hang guard added about 60 B, and `RC-switched` grew with the bridge-window and link checks. Data lives on the stack. The globals, in `.bss` (`start.S` zeroes it), are `tx_tag` (`common/pcie.c`), the next non-posted request's tag, and, where the batch API is used (`PIO_BURST=1`), the batch's `tx_pos` / `tx_tlps`. `sections.lds` keeps at least 1 KB free for the stack. Worst-case stack is the deepest call chain, from the disassembly (each function's `addi sp,sp,-N`, followed along its calls; `-fcallgraph-info` writes nothing with `-flto`): LTO inlines most of the chain into `main`, which leaves `main` → `cfg_read32_checked` → `request` (`RC-direct`) and `main` → `cfg_read32_checked` → `cfg_read32` → `request` (`RC-switched`). No recursion, no variable-size frames.
+Board build (`PIO_BURST=0`), 2027-01-01. The leaf `request()` (below) took about 130 B off each; the `0xBAD00005` hang guard added about 60 B, and `RC-switched` grew with the bridge-window and link checks. Data lives on the stack. The globals, in `.bss` (`start.S` zeroes it), are `tx_tag` (`common/pcie.c`), the next non-posted request's tag, and, where the batch API is used (`PIO_BURST=1`), the batch's `tx_pos` / `tx_tlps`. `sections.lds` keeps at least 1 KB free for the stack. Worst-case stack is the deepest call chain, from the disassembly (each function's `addi sp,sp,-N`, followed along its calls; `-fcallgraph-info` writes nothing with `-flto`): LTO inlines most of the chain into `main`, which leaves `main` → `cfg_read32_checked` → `request` (`RC-direct`) and `main` → `cfg_read32_checked` → `cfg_read32` → `request` (`RC-switched`). No recursion, no variable-size frames.
 
 **Fast on eduBOS5 means few saved registers.** A call costs little; restoring a register the callee saved is a 5-cycle load. So every non-posted request goes through one leaf, `request()`: the CRS retry, the send and the Completion wait, all inlined (`wait_tx_ready`, `wait_cycles` and `wait_for_completion` are `always_inline`). `-fno-move-loop-invariants` on it keeps `-Os` from hoisting a dozen constants into saved registers. A 1-DW write has its own four stores. Against the first `-Os` build: a third fewer cycles, about 10% less code.
 
@@ -144,7 +144,7 @@ A 1-DW write costs about 65 cycles: four `tx_payload` stores, `tx.send` and a st
 
 Steps 2 to 4 run at Max_Payload_Size 128, then 256: 100 rounds each, or as many as the JTAG host asks for. While a run lasts the CPU sends nothing, so the DMA has the link for itself. The rates come from the host memory's counters, not from the endpoint.
 
-The result is a report in the last 4 KB of the host memory ([layout](#layouts-of-the-interoperability-test)), with the endpoint's link error counters at the start and at the end. openCologne-PCIE's [`rc-interop.py`](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/1.interop-test/rc-interop.py) loads both boards, starts the test, reads the report over JTAG and judges it. Code and data, the picture mode below included: 6,828 of the 8,192 bytes.
+The result is a report in the last 4 KB of the host memory ([layout](#layouts-of-the-interoperability-test)), with the endpoint's link error counters at the start and at the end. openCologne-PCIE's [`rc-interop.py`](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/1.interop-test/rc-interop.py) loads both boards, starts the test, reads the report over JTAG and judges it. Code and data, the picture mode below included: 6,744 of the 8,192 bytes.
 
 **Picture mode.** When the JTAG host asks for it at the start of a run, the firmware skips the test after the self-test and moves the host's data instead:
 
@@ -154,7 +154,7 @@ The result is a report in the last 4 KB of the host memory ([layout](#layouts-of
 
 openCologne-PCIE's [demo programs](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md#demos) use it to send a picture from one PC to another, and it has run on the boards. The endpoint hands the bytes on at a cable's pace, so the DMA may take up to 4 s. The host chooses how they cross PCIe: by the endpoint's DMA, or by the CPU's Singular or Burst PIO writes.
 
-**Live mode.** `make INTEROP=1 LIVE=1 PIO_BURST=1` leaves the test out and goes straight to the picture mode, with one more command. The JTAG host then sends a description of up to 8 KB instead of a picture: rectangles with a small figure in front, or pieces of 16x32 pixels, such as letters or parts of a drawing ([layout](#layouts-of-the-interoperability-test)). The CPU makes the picture from it, and the endpoint's DMA fetches it. From one picture to the next only the changes cross JTAG, which is what makes motion possible. openCologne-PCIE's [game and drawing page](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md#a-game-and-a-drawing-page) use it, and both have run on the boards. Code and data: 6,620 of the 8,192 bytes.
+**Live mode.** `make INTEROP=1 LIVE=1 PIO_BURST=1` leaves the test out and goes straight to the picture mode, with one more command. The JTAG host then sends a description of up to 8 KB instead of a picture: rectangles with a small figure in front, or pieces of 16x32 pixels, such as letters or parts of a drawing ([layout](#layouts-of-the-interoperability-test)). The CPU makes the picture from it, and the endpoint's DMA fetches it. From one picture to the next only the changes cross JTAG, which is what makes motion possible. openCologne-PCIE's [game and drawing page](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md#a-game-and-a-drawing-page) use it, and both have run on the boards. Code and data: 6,668 of the 8,192 bytes.
 
 #### Layouts of the interoperability test
 

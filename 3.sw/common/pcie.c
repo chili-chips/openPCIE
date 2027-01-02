@@ -506,11 +506,12 @@ uint32_t assign_bars(uint32_t bus, uint32_t dev,
             hi = cfg_read32_checked(bus, dev, reg + 4);
         }
 
-        uint32_t size = ~(lo & 0xFFFFFFF0) + 1;   // 0 when 4 GB or more
+        uint32_t mask = lo & 0xFFFFFFF0;          // 0 when 4 GB or more
+        uint32_t size = ~mask + 1;
         int      fits = 0;
         uint32_t base = 0;
 
-        if (hi == 0xFFFFFFFF && size != 0 && size <= win_size) {
+        if (hi == 0xFFFFFFFF && mask != 0 && size <= win_size) {
             base = (next + size - 1) & ~(size - 1);
             fits = (base <= win_size - size);
         }
