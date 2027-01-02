@@ -71,7 +71,7 @@ The chipdb now comes from `xilinx_gen.py` instead of `bbaexport.py`. Synthesis a
 | On hardware | **link up at Gen2** | not tested yet |
 
 1. RC-switched 2 min 21 s; 16 threads.
-2. RC-switched: channel 2.
+2. RC-switched: channel 2. Both x1 builds now use channel 2 ([GT channel](#gt-channel)); the pre-v1.0.0 board test ran on channel 1.
 3. Expected and verified harmless, see [Clocks](#clocks).
 4. RC-switched 274 MHz.
 
@@ -243,6 +243,13 @@ make FRONTEND=sv2v                      # sv2v, not slang    -> build_artifacts/
 
 The four default bitstreams sit side by side in `build_artifacts/`, named for link and variant. They are in git for convenience only, not yet on the board: always rebuild from the current RTL. The board-tested pre-v1.0.0 ones are in `build_artifacts/pre-v1.0.0/`.
 
+| Committed bitstream | Built | State |
+|---|---|---|
+| `top.x4g2.direct.bit` | 2026-12-31 | eduBOS5 without multicycle paths; older than the latest RTL fixes, rebuild |
+| `top.x4g1.direct.bit` | 2026-10-26 | **stale**: older than the payload windows, the interop work and the current eduBOS5; rebuild |
+| `top.x1g2.direct.bit` | 2026-10-26 | **stale**, and on the old x1 lane (channel 1, the connector's lane 2); rebuild |
+| `top.x1g2.switched.bit` | 2026-10-26 | **stale**; rebuild |
+
 Everything else goes to `build_artifacts/work/<build>/`, not in git: `top.json`, `top_routed.json`, `top.fasm`, `top.frames`, the logs, and with sv2v the converted sources. A non-default build (another `CPU`, `FRONTEND=sv2v`, `ASSEMBLER=fpga-as` or another `SEED`) keeps its bitstream there too, in a folder named for it (e.g. `x4g1.direct.seed1/`), so it never replaces a committed one.
 
 | Target | Purpose |
@@ -267,13 +274,13 @@ nextpnr's XDC parser takes only `[get_ports]` and `[get_nets]` targets, so the V
 
 ### GT channel
 
-The GT channel (x1: `GTPE2_CHANNEL_X0Y5`) is set **through the GT pad pins**: in prjxray the `IPAD`, `OPAD` and `GTPE2_CHANNEL` sites share a hard-wired tile, so the pins choose the channel:
+The GT channel (x1: `GTPE2_CHANNEL_X0Y6`, the connector's lane 0) is set **through the GT pad pins**: in prjxray the `IPAD`, `OPAD` and `GTPE2_CHANNEL` sites share a hard-wired tile, so the pins choose the channel:
 
 ```tcl
-set_property PACKAGE_PIN C5  [get_ports txn]   ;# MGTPTXN1_216
-set_property PACKAGE_PIN D5  [get_ports txp]   ;# MGTPTXP1_216
-set_property PACKAGE_PIN C11 [get_ports rxn]   ;# MGTPRXN1_216
-set_property PACKAGE_PIN D11 [get_ports rxp]   ;# MGTPRXP1_216
+set_property PACKAGE_PIN A6  [get_ports txn]   ;# MGTPTXN2_216
+set_property PACKAGE_PIN B6  [get_ports txp]   ;# MGTPTXP2_216
+set_property PACKAGE_PIN A10 [get_ports rxn]   ;# MGTPRXN2_216
+set_property PACKAGE_PIN B10 [get_ports rxp]   ;# MGTPRXP2_216
 ```
 
 Vivado is the other way round: the channel `LOC` decides the pads; pin constraints alone do not move the lane.
@@ -283,13 +290,13 @@ Bank 216, from `prjxray-db/artix7/xc7a200tfbg484-3/package_pins.csv` (the `tile`
 | Channel | Vivado LOC | RX pins | TX pins |
 |---|---|---|---|
 | 0 | `GTPE2_CHANNEL_X0Y4` | A8/B8 | A4/B4 |
-| **1** | **`GTPE2_CHANNEL_X0Y5`** | **C11/D11** | **C5/D5** |
-| 2 | `GTPE2_CHANNEL_X0Y6` | A10/B10 | A6/B6 |
+| 1 | `GTPE2_CHANNEL_X0Y5` | C11/D11 | C5/D5 |
+| **2** | **`GTPE2_CHANNEL_X0Y6`** | **A10/B10** | **A6/B6** |
 | 3 | `GTPE2_CHANNEL_X0Y7` | C9/D9 | C7/D7 |
 
-RC-switched uses channel **2** (`openxc7.switched.xdc`), the position its Vivado XDC locks. x4 (`openxc7.x4.xdc`) uses all four: board lanes 0, 1, 2, 3 on channels 2, 0, 1, 3. Channels are numbered as in prjxray. [`2.rtl/README.md`](../../2.rtl/README.md#common-physical-constraints-xdc) lists the same positions by board lane.
+Both x1 builds use channel **2** (`openxc7.x1.xdc`, `openxc7.switched.xdc`), the position their Vivado XDCs lock. x4 (`openxc7.x4.xdc`) uses all four: board lanes 0, 1, 2, 3 on channels 2, 0, 1, 3. Channels are numbered as in prjxray. [`2.rtl/README.md`](../../2.rtl/README.md#common-physical-constraints-xdc) lists the same positions by board lane.
 
-The FASM must contain `GTP_CHANNEL_1_MID_LEFT` at x1 (`GTP_CHANNEL_2_...` for RC-switched), channels 0-3 at x4. The P&R step prints them:
+The FASM must contain `GTP_CHANNEL_2_...` at x1, channels 0-3 at x4. The P&R step prints them:
 
 ```bash
 grep -oE "GTP_CHANNEL[A-Z0-9_]*_X[0-9]+Y[0-9]+" build_artifacts/work/x4g1.direct/top.fasm | sort -u   # default x4 build

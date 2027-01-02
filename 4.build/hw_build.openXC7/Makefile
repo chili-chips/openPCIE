@@ -199,7 +199,7 @@ PCIE_DIR = $(SRC_DIR)/pcie
 # $(RTL_DIR)/xdc/). A reduced version lives here, with only the pins, the
 # clocks and the GT pad positions. XDC_FILE is set by the
 # variant block above -- they differ only in the GT lanes:
-#   openxc7.x1.xdc       C5/D5/C11/D11  -> GTP_CHANNEL_1 = GTPE2_CHANNEL_X0Y5  (lane 2)
+#   openxc7.x1.xdc       A6/B6/A10/B10  -> GTP_CHANNEL_2 = GTPE2_CHANNEL_X0Y6  (lane 0)
 #   openxc7.switched.xdc A6/B6/A10/B10  -> GTP_CHANNEL_2 = GTPE2_CHANNEL_X0Y6  (lane 0)
 #   openxc7.x4.xdc       lanes 0..3     -> GTP_CHANNEL_2, 0, 1, 3
 # The pin-to-channel mapping is straight out of prjxray package_pins.csv.
