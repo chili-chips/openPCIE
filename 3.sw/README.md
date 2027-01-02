@@ -123,14 +123,14 @@ The driver ends by writing a marker to `PCIE_RESULT`. Unlike `PCIE_TX_SEND`, thi
 | **`0xBAD00006`** | **ERROR** (`INTEROP=1`): the interoperability test failed. Its report says where ([below](#5-interoperability-test-with-an-endpoints-dma)). |
 
 ### 4. PIO throughput: bursts against 1-DW requests
-`pcie_perf_test()` (`PIO_BURST=1`, RC-direct) moves the same 32 DW (128 bytes) as 32 one-DW requests, as one batch of them, and as one 32-DW burst, written, then read back. Each phase is timed with `rdcycle` from its first CSR access until its last TLP has left (writes) or its last Completion is read (reads): loading `tx_payload`, polling, reading `rx_payload`. The five counts go to the endpoint in a report TLP (BAR0 + `0x300`); the co-simulation prints them and fails a run above its ceilings (`PERF_MAX` in [5.sim/Makefile](../5.sim/Makefile)). x1 Gen2, eduBOS5 2-stage at 62.5 MHz, firmware `-Os -flto`, pcieVHost endpoint (2026-11-27):
+`pcie_perf_test()` (`PIO_BURST=1`, RC-direct) moves the same 32 DW (128 bytes) as 32 one-DW requests, as one batch of them, and as one 32-DW burst, written, then read back. Each phase is timed with `rdcycle` from its first CSR access until its last TLP has left (writes) or its last Completion is read (reads): loading `tx_payload`, polling, reading `rx_payload`. The five counts go to the endpoint in a report TLP (BAR0 + `0x300`); the co-simulation prints them and fails a run above its ceilings (`PERF_MAX` in [5.sim/Makefile](../5.sim/Makefile)). x1 Gen2, eduBOS5 2-state at 62.5 MHz, firmware `-Os -flto`, pcieVHost endpoint:
 
 | 32 DW, 128 bytes | 1-DW requests | One batch (one `tx.send`) | One 32-DW burst | Burst gain |
 | :--- | ---: | ---: | ---: | ---: |
-| Memory Write | 2,082 cycles, 3.8 MB/s | 2,070 cycles, 3.9 MB/s | 592 cycles, 13.5 MB/s | **3.5x** |
-| Memory Read | 9,960 cycles, 0.8 MB/s | | 1,312 cycles, 6.1 MB/s | **7.6x** |
+| Memory Write | 2,084 cycles, 3.8 MB/s | 2,134 cycles, 3.7 MB/s | 592 cycles, 13.5 MB/s | **3.5x** |
+| Memory Read | 9,962 cycles, 0.8 MB/s | | 1,312 cycles, 6.1 MB/s | **7.6x** |
 
-A 1-DW write costs about 65 cycles: four `tx_payload` stores, `tx.send` and a status poll (with its `0xBAD00005` hang-guard counter), for 4 bytes. A burst pays that once, then one store per DW. The batch saves the polls but not the stores, so on this core it is no faster; it matters where TLPs must leave back to back. A read waits a round trip for each Completion, so it gains the most. The 32-DW read came back as two 16-DW CplDs (the endpoint's 64-byte Read Completion Boundary).
+A 1-DW write costs about 65 cycles: four `tx_payload` stores, `tx.send` and a status poll (with its `0xBAD00005` hang-guard counter), for 4 bytes. A burst pays that once, then one store per DW. The batch saves the polls but not the stores, so on this core it is no faster (a little slower); it matters where TLPs must leave back to back. A read waits a round trip for each Completion, so it gains the most. The 32-DW read came back as two 16-DW CplDs (the endpoint's 64-byte Read Completion Boundary).
 
 **On hardware:** the same test against openCologne-PCIE's GateMate endpoint gives the same write rates; reads wait for the endpoint and the link too ([results](https://github.com/chili-chips/openCologne-PCIE/blob/main/6.test/2.a7rc-tests/README.md)).
 

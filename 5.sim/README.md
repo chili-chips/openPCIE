@@ -226,29 +226,29 @@ A full run takes the design from power-up to a verified memory transaction, and 
             75255001  TB     trn_link_up   = 1  <- data link layer up, flow control done
             75255001  TB     ===> PCIe LINK UP -- SOC released from reset
             75271000  TB     core_rst_n   = 1  <- core reset released (TRN, SOC)
-           596087000  TB     ===> FIRMWARE RESULT 0x0000face  (PASS)
-           606087000  TB     *** run ends 10 us after the firmware result ***
+           609543000  TB     ===> FIRMWARE RESULT 0x0000face  (PASS)
+           619543000  TB     *** run ends 10 us after the firmware result ***
 --------------------------------------------------------
  openpcie2-rc co-simulation summary
 --------------------------------------------------------
   PCIe link up ............ YES
   LTSSM final state ....... 0x16
-  TLPs sent by firmware ... 123
+  TLPs sent by firmware ... 125
   Payload written to EP ... 0xa100001f  (Memory Write TLP)
   Payload read back ....... 0xa100001f  (match)
   Burst DWORDs ............ 71 written, 64 completed
   PIO throughput, 32 DWORDs (128 bytes), firmware cycles at 62.5 MHz:
-    write  32 x 1-DW    2082 cycles     3.8 MB/s
-    write  32 x 1-DW    2070 cycles     3.9 MB/s  1.0x  (one batch)
+    write  32 x 1-DW    2084 cycles     3.8 MB/s
+    write  32 x 1-DW    2134 cycles     3.7 MB/s  1.0x  (one batch)
     write   1 x 32-DW    592 cycles    13.5 MB/s  3.5x
-    read   32 x 1-DW    9960 cycles     0.8 MB/s
+    read   32 x 1-DW    9962 cycles     0.8 MB/s
     read    1 x 32-DW   1312 cycles     6.1 MB/s  7.6x
   PERF CHECK .............. PASS
   FIRMWARE RESULT ......... PASS (0x0000face)
 --------------------------------------------------------
 ```
 
-`make run` of 2026-11-27 (x1 Gen2, `PIO_BURST=1`). `0x0000FACE` is only the firmware's verdict; the lines above it are what crossed the link, taken from the SOC's TLP streams: the last 1-DW Memory Write and the 1-DW Completion that brought it back, the DWORDs that went in bursts, and the throughput test ([3.sw](../3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests)). `PIO_BURST=0`, the board's firmware, leaves out the bursts and the throughput test: 22 TLPs. Any result other than PASS, including a run that hits `RUN_US`, ends with `$fatal`, so `make run` fails and a script can tell pass from fail.
+`make run` (x1 Gen2, `PIO_BURST=1`). `0x0000FACE` is only the firmware's verdict; the lines above it are what crossed the link, taken from the SOC's TLP streams: the last 1-DW Memory Write and the 1-DW Completion that brought it back, the DWORDs that went in bursts, and the throughput test ([3.sw](../3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests)). `PIO_BURST=0`, the board's firmware, leaves out the bursts and the throughput test: 22 TLPs. Any result other than PASS, including a run that hits `RUN_US`, ends with `$fatal`, so `make run` fails and a script can tell pass from fail.
 
 The real firmware enumerates the endpoint model as on the board. The endpoint's decode:
 
@@ -268,7 +268,7 @@ RC -> EP   Mem read  req  Addr=80000000  TAG=14
 EP -> RC   Completion with data              0x00000006            TAG=14
 ```
 
-The firmware checks the Completion Status of every request and re-issues one answered with CRS. With `PIO_BURST=0`, all 22 TLPs are enumeration and test; `PIO_BURST=1` (the default here) adds the burst check (2 TLPs) and the throughput test (99). The result marker goes to `status.result`, which sends no TLP. The same traffic at TLP level: [Viewing the TLPs in WaveCrux](#viewing-the-tlps-in-wavecrux). The CSR side, as the firmware sees it:
+The firmware checks the Completion Status of every request and re-issues one answered with CRS. With `PIO_BURST=0`, all 22 TLPs are enumeration and test; `PIO_BURST=1` (the default here) adds the burst check (2 TLPs), the throughput test (99) and the BAR2 probe (2 config reads). The result marker goes to `status.result`, which sends no TLP. The same traffic at TLP level: [Viewing the TLPs in WaveCrux](#viewing-the-tlps-in-wavecrux). The CSR side, as the firmware sees it:
 
 ```
 CSR RD [0x0028] = 00001e00   status.phy -- Tx side idle, 30 buffers free
