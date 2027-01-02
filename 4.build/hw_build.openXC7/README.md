@@ -427,7 +427,7 @@ Each tool workaround in the sources carries a `FIXME` comment (`grep -rn FIXME`)
 |---|---|---|
 | `lane_xcvr.sv` | `TXPI_SYNFREQ_PPM = 3'd1` instead of Xilinx's 0 | findings row 11 |
 | `gtp_wrapper.sv` | PLL0 power-up delay clocked from `clk125` instead of `BUFG(PIPE_CLK)` | findings row 2 |
-| `gtp_wrapper.sv` | `PLL0_CFG`/`PLL1_CFG`: v1.0.0 ignores them and writes `0x1F03DC`, the value the board-proven bitstream runs on; test the RTL value on hardware once a nextpnr with the fix ships | findings row 3 |
+| `gtp_wrapper.sv` | `PLL0_CFG`/`PLL1_CFG`: a note now, no FIXME. The RTL has Xilinx's `0x1F024C`, which openXC7 main writes; v1.0.0 wrote `0x1F03DC`, the value of the board-tested bitstream. Board check pending | findings row 3 |
 | `Makefile` | `ASSEMBLER=prjxray` by default instead of `fpga-as` | row 27 |
 | `clk_rst_gen.sv` | MMCM `real` parameters left out under `SYN_YOSYS_BUG` (slang flow) | [#6](https://github.com/chili-chips/openPCIE/issues/6) |
 | `gen_xilinx_bb.py` | whole script (blackbox stubs for slang) | [#6](https://github.com/chili-chips/openPCIE/issues/6); rows 19 and 22 fixed on Yosys main |

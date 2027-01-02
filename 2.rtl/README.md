@@ -230,7 +230,7 @@ Our RC has no DMA of its own and needs none: the endpoint's DMA moves the data. 
 | Transmit | CplDs and the firmware's TLPs take turns, TLP by TLP |
 | Registers | at `0x4080_0000`: DWs, TLPs and clocks of the writes and reads, counted at the TLP interface; errors. The rates come from here |
 | JTAG | a window for the host PC, over fpgacapZero's virtual I/O: it reads the memory, hands a word to the firmware, and starts the RC again |
-| Root Port setup | [`rc_cfg_mgmt.sv`](0.common.opensource/src/pcie/rc_cfg_mgmt.sv) sets the hard macro's own Bus Master Enable, without which it drops an endpoint's Memory requests, and Max_Payload_Size 256. Only in this build: without host memory nothing answers such a request, so the hard macro answers it with UR |
+| Root Port setup | [`rc_cfg_mgmt.sv`](0.common.opensource/src/pcie/rc_cfg_mgmt.sv) sets the hard macro's own Bus Master Enable, without which it drops an endpoint's Memory requests, and Max_Payload_Size 256. Only in this build: without host memory nothing answers such a request, so the hard macro answers it with UR, a TLP of its own that `trn_tx_throttle` lets out at the next TLP boundary (`TRNTCFGGNT`; `make run SIM_FAULT=bme` in 5.sim checks it) |
 | Tests | [`5.sim/host_mem`](../5.sim/host_mem/run-host-mem.sh): host_mem alone against a byte model of its memory, Verilator ([5.sim](../5.sim/README.md#the-host-memory-alone)). Lint: `LANES=1 INTEROP=1 bash run-lint.sh` |
 
 **Build** (Vivado, x1 Gen1 on the connector's lane 0), from the wrapper's folder, [`2.RC-direct.opensource`](2.RC-direct.opensource):
