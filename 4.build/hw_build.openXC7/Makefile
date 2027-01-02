@@ -27,7 +27,7 @@
 #        .sv --sv2v--> .v --yosys--> .json --nextpnr (himbaechel)--> .fasm
 #            --fasm2frames--> .frames --xc7frames2bit--> .bit
 # ASSEMBLER=fpga-as replaces the last two steps with  --fpga-as--> .bit
-# (not the default: it writes RXCDR_CFG wrong, #41).
+# (not the default: v1.0.0's wrote RXCDR_CFG wrong, #12).
 #
 # No recipe pipes a tool into tee: make's /bin/sh (dash on Ubuntu) has no
 # set -o pipefail, so the exit status of tee would hide a tool crash. Tools
@@ -78,12 +78,12 @@ XC7FRAMES2BIT      ?= xc7frames2bit
 OPENXC7_PYTHON     ?= python3
 
 # FASM -> bitstream. ASSEMBLER=prjxray: fasm2frames + xc7frames2bit (default).
-# ASSEMBLER=fpga-as: the v1.0.0 one-step assembler. Neither can compress the
-# bitstream (lromor/fpga-assembler#59), so every one is 9.73 MB.
-# FIXME: fpga-as v1.0.0 writes the 83-bit GTPE2_CHANNEL RXCDR_CFG wrong (keeps
-# bits 0-23 only), on every lane. Fixed in lromor/fpga-assembler 282ef7c2, not
-# in the v1.0.0 pin (hansfbaier/fpga-assembler cf0e3f08). Make fpga-as the
-# default again once the toolchain ships the fix.
+# ASSEMBLER=fpga-as: the one-step assembler. Neither can compress the
+# bitstream (lromor/fpga-assembler#66), so every one is 9.73 MB.
+# FIXME: fpga-as v1.0.0 wrote the 83-bit GTPE2_CHANNEL RXCDR_CFG wrong (kept
+# bits 0-23 only), on every lane (#12). Fixed in lromor/fpga-assembler
+# 282ef7c2, which the pinned fpga-as has (openxc7.pins.env): both assemblers
+# now write the same frames. Make fpga-as the default after a board check.
 ASSEMBLER          ?= prjxray
 
 # Yosys below YOSYS_MIN gets IBUFDS_GTE2's CLKSWING_CFG wrong (yosys#6562):
@@ -211,9 +211,11 @@ PCIE_DIR = $(SRC_DIR)/pcie
 
 # firmware.hex: the firmware of this build's VARIANT, made by ../sw_build into
 # the build's work folder (rule below WORK). soc_top.sv reads it via
-# $readmemh with a bare name, so a copy must sit in Yosys' working directory.
+# $readmemh with a bare name, so Yosys runs in that folder (FW_DIR), with
+# absolute paths: two builds at once never read each other's firmware.
 # The tracked ../sw_build/firmware.hex stays the RC-direct board build.
 FIRMWARE = $(WORK)/fw/firmware.hex
+FW_DIR   = $(abspath $(dir $(FIRMWARE)))
 
 # ---- Output -----------------------------------------------------------------
 # build_artifacts/ holds the bitstreams, side by side (in git), and work/ (not
@@ -241,7 +243,7 @@ CHIPDB    = $(WORK_ROOT)/chipdb
 # every build asks sw_build again (about a second), as the variant may differ
 $(FIRMWARE): FORCE
 	@$(MAKE) --no-print-directory -C ../sw_build VARIANT=$(VARIANT) COUNTERS=$(COUNTERS) MUL=$(MUL) LINK=$(LINK) \
-	    OUT=$(abspath $(dir $(FIRMWARE)))
+	    OUT=$(FW_DIR)
 
 CONV_DIR      = $(WORK)/converted
 EXTRACTED_DIR = $(CONV_DIR)/extracted
@@ -309,7 +311,7 @@ help:
 	@echo " make VARIANT=switched  build the RC-switched variant (x1)"
 	@echo " make CPU=picorv32   PicoRV32 instead of eduBOS5 (edubos5, edubos5_3stg also)"
 	@echo " make FRONTEND=sv2v   through sv2v instead of read_slang"
-	@echo " make ASSEMBLER=fpga-as  one-step assembler (writes RXCDR_CFG wrong, #41)"
+	@echo " make ASSEMBLER=fpga-as  one-step assembler (v1.0.0 wrote RXCDR_CFG wrong, #12)"
 	@echo " make SEED=<n>        another nextpnr seed (default $(SEED_DEF))"
 	@echo " make TIMING_OPT=R[,N]  nextpnr's critical-path placement pass, R tiles, N rounds"
 	@echo " make FCAPZ=1         with the fpgacapZero logic analyzer on JTAG (probe map fcapz.prob)"
@@ -468,21 +470,21 @@ ifeq ($(FRONTEND),slang)
 XILINX_PRIMS = PCIE_2_1 GTPE2_CHANNEL GTPE2_COMMON MMCME2_ADV IBUFDS_GTE2 \
                BUFG BUFGCTRL FDCE RAMB36E1 DSP48E1 BSCANE2
 SLANG_DEFS   = -D SYN_YOSYS_BUG -D PCIE_LANES=$(LANES) -D PCIE_GEN=$(GEN) $(CPU_DEFS) \
-               $(if $(filter 1,$(FCAPZ)),-G FCAPZ=1 -I $(FCAPZ_DIR))
+               $(if $(filter 1,$(FCAPZ)),-G FCAPZ=1 -I $(abspath $(FCAPZ_DIR)))
 
 $(WORK)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(FIRMWARE) ../../qa-kit/lint/gen_xilinx_bb.py FORCE | check-yosys
 	@echo "================================================================"
 	@echo " Synthesis (Yosys read_slang, no sv2v)  --  top: $(TOP), part: $(PART)"
 	@echo "================================================================"
 	@mkdir -p $(WORK)
-	@cp -f $(FIRMWARE) firmware.hex
 	$(OPENXC7_PYTHON) ../../qa-kit/lint/gen_xilinx_bb.py "$$($(YOSYS_CONFIG) --datdir)/xilinx" $(WORK)/xilinx_bb.sv $(XILINX_PRIMS)
-	$(YOSYS) -l $(WORK)/yosys.log \
-	      -p "read_slang $(SLANG_DEFS) --top $(TOP) -I $(PCIE_DIR) -I $(SRC_DIR) \
-	                     $(WORK)/xilinx_bb.sv $(SV_ORDERED) $(PURE_V_FILES); \
+	@# in FW_DIR, for soc_top's $readmemh("firmware.hex")
+	cd $(FW_DIR) && $(YOSYS) -l $(abspath $(WORK))/yosys.log \
+	      -p "read_slang $(SLANG_DEFS) --top $(TOP) -I $(abspath $(PCIE_DIR)) -I $(abspath $(SRC_DIR)) \
+	                     $(abspath $(WORK))/xilinx_bb.sv $(SV_ORDERED) $(abspath $(PURE_V_FILES)); \
 	          proc; opt; clean; \
 	          synth_xilinx -flatten -abc9 -arch xc7 -top $(TOP); \
-	          write_json $@"
+	          write_json $(abspath $@)"
 	@# a deep, big memory in LUTs belongs in block RAM; shallow ones stay (qa-kit check-lutram.py)
 	python3 ../../qa-kit/lint/check-lutram.py $@
 	@echo "OK -> $@"
@@ -492,15 +494,13 @@ $(WORK)/top.json: $(EXTRACT_TIMESTAMP) $(PURE_V_FILES) $(FIRMWARE) | check-yosys
 	@echo " Synthesis (Yosys)  --  top: $(TOP), part: $(PART)"
 	@echo "================================================================"
 	@mkdir -p $(WORK)
-	@# soc_top does $readmemh("firmware.hex") with a bare name ->
-	@# a copy must sit in Yosys' working directory
-	@cp -f $(FIRMWARE) firmware.hex
+	@# in FW_DIR, for soc_top's $readmemh("firmware.hex")
 	@# The GT channel is pinned through PACKAGE_PIN constraints on the GT
 	@# pads themselves -- see openxc7.x*.xdc.
-	$(YOSYS) -p "read_verilog $(wildcard $(EXTRACTED_DIR)/*.v) $(PURE_V_FILES); \
+	cd $(FW_DIR) && $(YOSYS) -p "read_verilog $(abspath $(wildcard $(EXTRACTED_DIR)/*.v) $(PURE_V_FILES)); \
 	          proc; opt; clean; \
 	          synth_xilinx -flatten -abc9 -arch xc7 -top $(TOP); \
-	          write_json $@"
+	          write_json $(abspath $@)"
 	@# a deep, big memory in LUTs belongs in block RAM; shallow ones stay (qa-kit check-lutram.py)
 	python3 ../../qa-kit/lint/check-lutram.py $@
 	@echo "OK -> $@"
@@ -618,7 +618,7 @@ endif
 
 # The bitstreams in build_artifacts/ stay: they are in git
 clean:
-	rm -rf $(WORK) firmware.hex
+	rm -rf $(WORK)
 
 clean-converted:
 	rm -rf $(CONV_DIR)

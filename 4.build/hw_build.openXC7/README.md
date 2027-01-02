@@ -216,7 +216,7 @@ unzip sv2v-Linux.zip && install -Dm755 sv2v-Linux/sv2v ~/.local/bin/sv2v
 
 ### 3. firmware.hex
 
-Each build makes the firmware of its `VARIANT` itself (see [Building](#building)), from the [sw_build](../sw_build/README.md) sources; `soc_top.sv` loads it with `$readmemh("firmware.hex", ram)`.
+Each build makes the firmware of its `VARIANT` itself (see [Building](#building)), from the [sw_build](../sw_build/README.md) sources, into its work folder; `soc_top.sv` loads it with `$readmemh("firmware.hex", ram)`, so Yosys runs in that folder and parallel builds keep their own.
 
 ### 4. The generated CSR
 
@@ -258,7 +258,7 @@ Everything else goes to `build_artifacts/work/<build>/`, not in git: `top.json`,
 |---|---|
 | `make convert` | only sv2v conversion + module extraction (`FRONTEND=sv2v`) |
 | `make info` | print resolved configuration and tool paths |
-| `make clean` | remove this build's `build_artifacts/work/<build>/` and the local copy of `firmware.hex` |
+| `make clean` | remove this build's `build_artifacts/work/<build>/` |
 | `make clean-converted` | remove this build's sv2v output |
 | `make clean-all` | remove all of `build_artifacts/work/`, the chipdb included; the bitstreams stay |
 
