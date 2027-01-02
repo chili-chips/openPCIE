@@ -25,7 +25,15 @@ name: firmware
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   XPACK_VERSION: 15.2.0-1

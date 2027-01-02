@@ -18,7 +18,15 @@ name: lint
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   VERILATOR_REV: v5.054-659-g929d7281   # git describe; built from its hash
