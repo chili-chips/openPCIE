@@ -223,7 +223,8 @@ static inline __attribute__((always_inline)) void wait_tx_ready(void) {
 // A batch: any number of tx_add() / tx_mem_write(), then tx_go() sends them
 // with one tx.send. A full batch goes out by itself; tx_begin() drops one
 // not sent yet. Every other send (send_tlp, the pcie_* requests) writes
-// tx_payload from entry 0: none between tx_add() and tx_go()
+// tx_payload from entry 0: none between tx_add() and tx_go(). A TLP carries
+// up to BURST_MAX_DW payload DWORDs: send_tlp() and tx_add() drop a longer one
 #define TX_BATCH_MAX 255   // tx.send.count is 8 bits
 void tx_begin(void);
 void tx_add(uint32_t h0, uint32_t h1, uint32_t h2, const uint32_t *data, uint32_t n);

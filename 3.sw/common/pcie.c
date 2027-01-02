@@ -73,8 +73,11 @@ tx_put(uint32_t pos, uint32_t h0, uint32_t h1, uint32_t h2, const uint32_t *data
 }
 
 // One TLP on its own, from entry 0. The header's Fmt and Length tell the Tx
-// side how many DWORDs go out
+// side how many DWORDs go out. n is 0 .. BURST_MAX_DW, else nothing is sent
 void send_tlp(uint32_t h0, uint32_t h1, uint32_t h2, const uint32_t *data, uint32_t n) {
+    if (n > BURST_MAX_DW) {
+        return;
+    }
     wait_tx_ready();
     tx_put(0, h0, h1, h2, data, n);
     PCIE_TX_SEND = 1;
@@ -111,7 +114,7 @@ tx_add_in(uint32_t h0, uint32_t h1, uint32_t h2, const uint32_t *data, uint32_t 
     uint32_t cnt = tx_tlps;
 
     if (pos + 3 + n > TX_PAYLOAD_DW || cnt == TX_BATCH_MAX) {
-        PCIE_TX_SEND = cnt;  // tx_go(); a count of 0 (n too large) starts nothing
+        PCIE_TX_SEND = cnt;  // tx_go()
         pos = 0;
         cnt = 0;
     }
@@ -123,7 +126,11 @@ tx_add_in(uint32_t h0, uint32_t h1, uint32_t h2, const uint32_t *data, uint32_t 
     tx_tlps = cnt + 1;
 }
 
+// n is 0 .. BURST_MAX_DW, else nothing is added
 void tx_add(uint32_t h0, uint32_t h1, uint32_t h2, const uint32_t *data, uint32_t n) {
+    if (n > BURST_MAX_DW) {
+        return;
+    }
     tx_add_in(h0, h1, h2, data, n);
 }
 
