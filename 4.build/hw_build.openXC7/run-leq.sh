@@ -109,7 +109,7 @@ trap leq_leave EXIT
 trap 'echo; echo "run-leq: stopped"; exit 130' INT TERM
 cp "$HERE/../sw_build/firmware.hex" .
 
-"$OPENXC7_PYTHON" "$HERE/gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv \
+"$OPENXC7_PYTHON" "$HERE/../../qa-kit/lint/gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv \
   PCIE_2_1 GTPE2_CHANNEL GTPE2_COMMON MMCME2_ADV IBUFDS_GTE2 BUFG BUFGCTRL RAMB36E1 DSP48E1 >/dev/null
 
 cat > bram_bb.sv <<'EOF'

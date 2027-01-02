@@ -85,8 +85,7 @@ if mode == '--fix':
     print('%d replaced' % total)
 
 # -----------------------------------------------------------------------------
-# Project:     openPCIE
-# Description: NLnet-sponsored open-source implementation
-# Version:     1.0
-# Date:        May 24, 2024
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

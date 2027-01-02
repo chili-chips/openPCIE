@@ -11,7 +11,9 @@
 #     its rows; LUTRAM also gives the combinational read FIFOs and tables need
 #   - deep (depth > LUTRAM_MAX_DEPTH) and big (> LUTRAM_MAX_LUTS LUTs, default
 #     64): belongs in block RAM. When Yosys cannot put it there (its read is not
-#     registered), the build fails here instead of quietly spending LUTs
+#     registered), the build fails here instead of quietly spending LUTs,
+#     unless the allow file lists it with its reason (LUTRAM_ALLOW, default
+#     lutram-allow.txt in the current directory; none: nothing allowed)
 #
 # usage:  python3 check-lutram.py <top.json> [max LUTs] [max depth]
 #   or LUTRAM_MAX_LUTS=<n> LUTRAM_MAX_DEPTH=<n> in the environment
@@ -44,6 +46,9 @@ PRIM = {
 arg = lambda i, env, d: int(sys.argv[i] if len(sys.argv) > i else os.environ.get(env, d))
 max_luts = arg(2, 'LUTRAM_MAX_LUTS', 64)
 max_depth = arg(3, 'LUTRAM_MAX_DEPTH', 256)
+allow_file = os.environ.get('LUTRAM_ALLOW', 'lutram-allow.txt')
+allow = [re.compile(l.strip()) for l in open(allow_file)
+         if l.strip() and not l.lstrip().startswith('#')] if os.path.exists(allow_file) else []
 
 mods = json.load(open(sys.argv[1]))['modules']
 top = next(m for m in mods.values() if m.get('attributes', {}).get('top'))
@@ -73,18 +78,22 @@ for mem in sorted(luts):
     width = len(holders[mem])
     banks = max((len(s) for s in holders[mem].values()), default=1)
     depth = rows[mem] * banks
-    fail = luts[mem] > max_luts and depth > max_depth
+    big = luts[mem] > max_luts and depth > max_depth
+    allowed = big and any(a.search(mem) for a in allow)
+    fail = big and not allowed
     bad += [mem] if fail else []
-    note = '  <-- deep and big: belongs in block RAM' if fail else ''
+    note = ('  <-- deep and big: allowed by lutram-allow.txt' if allowed else
+            '  <-- deep and big: belongs in block RAM' if fail else '')
     print(f'lutram: {mem}: {depth} x {width}, {luts[mem]} LUTs{note}')
 if bad:
     print(f'lutram: FAIL, {len(bad)} memories deeper than {max_depth} and over {max_luts} LUTs'
           ' in distributed RAM', file=sys.stderr)
     sys.exit(1)
 print(f'lutram: OK, {sum(luts.values())} LUTs as distributed RAM; none deeper than {max_depth}'
-      f' and over {max_luts} LUTs')
+      f' and over {max_luts} LUTs but those in lutram-allow.txt')
 
 # -----------------------------------------------------------------------------
-# Project:     openPCIE
-# Description: NLnet-sponsored open-source implementation
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

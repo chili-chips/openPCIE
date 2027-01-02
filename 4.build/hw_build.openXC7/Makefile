@@ -458,21 +458,21 @@ XILINX_PRIMS = PCIE_2_1 GTPE2_CHANNEL GTPE2_COMMON MMCME2_ADV IBUFDS_GTE2 \
 SLANG_DEFS   = -D SYN_YOSYS_BUG -D PCIE_LANES=$(LANES) -D PCIE_GEN=$(GEN) $(CPU_DEFS) \
                $(if $(filter 1,$(FCAPZ)),-G FCAPZ=1 -I $(FCAPZ_DIR))
 
-$(WORK)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(FIRMWARE) gen_xilinx_bb.py FORCE
+$(WORK)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(FIRMWARE) ../../qa-kit/lint/gen_xilinx_bb.py FORCE
 	@echo "================================================================"
 	@echo " Synthesis (Yosys read_slang, no sv2v)  --  top: $(TOP), part: $(PART)"
 	@echo "================================================================"
 	@mkdir -p $(WORK)
 	@cp -f $(FIRMWARE) firmware.hex
-	$(OPENXC7_PYTHON) gen_xilinx_bb.py "$$($(YOSYS_CONFIG) --datdir)/xilinx" $(WORK)/xilinx_bb.sv $(XILINX_PRIMS)
+	$(OPENXC7_PYTHON) ../../qa-kit/lint/gen_xilinx_bb.py "$$($(YOSYS_CONFIG) --datdir)/xilinx" $(WORK)/xilinx_bb.sv $(XILINX_PRIMS)
 	$(YOSYS) -l $(WORK)/yosys.log \
 	      -p "read_slang $(SLANG_DEFS) --top $(TOP) -I $(PCIE_DIR) -I $(SRC_DIR) \
 	                     $(WORK)/xilinx_bb.sv $(SV_ORDERED) $(PURE_V_FILES); \
 	          proc; opt; clean; \
 	          synth_xilinx -flatten -abc9 -arch xc7 -top $(TOP); \
 	          write_json $@"
-	@# a deep, big memory in LUTs belongs in block RAM; shallow ones stay (check-lutram.py)
-	python3 check-lutram.py $@
+	@# a deep, big memory in LUTs belongs in block RAM; shallow ones stay (qa-kit check-lutram.py)
+	python3 ../../qa-kit/lint/check-lutram.py $@
 	@echo "OK -> $@"
 else
 $(WORK)/top.json: $(EXTRACT_TIMESTAMP) $(PURE_V_FILES) $(FIRMWARE)
@@ -489,8 +489,8 @@ $(WORK)/top.json: $(EXTRACT_TIMESTAMP) $(PURE_V_FILES) $(FIRMWARE)
 	          proc; opt; clean; \
 	          synth_xilinx -flatten -abc9 -arch xc7 -top $(TOP); \
 	          write_json $@"
-	@# a deep, big memory in LUTs belongs in block RAM; shallow ones stay (check-lutram.py)
-	python3 check-lutram.py $@
+	@# a deep, big memory in LUTs belongs in block RAM; shallow ones stay (qa-kit check-lutram.py)
+	python3 ../../qa-kit/lint/check-lutram.py $@
 	@echo "OK -> $@"
 endif
 

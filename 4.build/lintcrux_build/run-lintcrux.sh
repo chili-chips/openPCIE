@@ -96,7 +96,7 @@ mkdir -p "$GEN/bin"
 cp "$REPO/4.build/hw_build.openXC7/run-lint.verible" "$REPO/2.rtl/0.common.opensource/.rules.verible_lint"
 
 # ---- black boxes: the Xilinx primitives ---------------------------------------
-"$PYTHON" "$REPO/4.build/hw_build.openXC7/gen_xilinx_bb.py" \
+"$PYTHON" "$REPO/qa-kit/lint/gen_xilinx_bb.py" \
   "$("$YOSYS_CONFIG" --datdir)/xilinx" "$GEN/bb.sv" $PRIMS >/dev/null
 # generated stubs: Verible's style rules do not apply (it reads the
 # .rules.verible_lint nearest to each file)

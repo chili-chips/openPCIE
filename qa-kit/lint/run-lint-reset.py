@@ -137,6 +137,7 @@ for k in sorted(out):
     print(out[k])
 
 # -----------------------------------------------------------------------------
-# Project:     openPCIE
-# Description: NLnet-sponsored open-source implementation
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

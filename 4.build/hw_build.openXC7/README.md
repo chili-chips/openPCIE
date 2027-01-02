@@ -89,7 +89,7 @@ Since **Yosys 0.67**, Yosys has its own SystemVerilog front end, `read_slang`: t
 
 | Problem | Workaround |
 |---|---|
-| Primitives need declarations with parameters (a) | [`gen_xilinx_bb.py`](gen_xilinx_bb.py) writes them for the 9 primitives used |
+| Primitives need declarations with parameters (a) | [`gen_xilinx_bb.py`](../../qa-kit/lint/gen_xilinx_bb.py) writes them for the 9 primitives used |
 | No `real` parameters on primitives ([sv-elab#282](https://github.com/povik/sv-elab/issues/282)) | MMCM real settings behind `` `ifndef SYN_YOSYS_BUG `` (b) |
 
 - (a) Yosys's blackboxes have no parameters, and its `cells_sim.v` fails slang's checks ([yosys#6499](https://github.com/YosysHQ/yosys/issues/6499)). So the script takes the declarations from Yosys's own library; the Makefile runs it. Yosys main (after 0.70) adds `read_slang --target xilinx`, which loads that library itself ([yosys#6262](https://github.com/YosysHQ/yosys/pull/6262), [sv-elab#396](https://github.com/povik/sv-elab/pull/396)). On our design it still trips twice: `FDCE`'s `specify` block (6 errors, [yosys#6499](https://github.com/YosysHQ/yosys/issues/6499), fixed on main after 0.71) and `MMCME2_ADV`'s `real` defaults (sv-elab#282). Patch both out, and it builds the same hard blocks, but `CLKSWING_CFG` comes out `"TRUE"` (yosys#6322).

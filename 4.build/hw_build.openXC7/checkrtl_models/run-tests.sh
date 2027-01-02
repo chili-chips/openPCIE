@@ -27,7 +27,7 @@ cd "$W" || exit 1
 FAIL=0
 result() { echo "$1  $2"; [ "$1" = PASS ] || FAIL=1; }
 
-"$PYTHON" "$HERE/../gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv BUFGCTRL FDCE DSP48E1 \
+"$PYTHON" "$HERE/../../../qa-kit/lint/gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv BUFGCTRL FDCE DSP48E1 \
   >/dev/null || { echo "no stubs"; exit 1; }
 if ! "$YOSYS" -m "$CHECKRTL" -p 'help checkrtl_models' 2>/dev/null | grep -q '^ *checkrtl_models \['; then
   echo "checkrtl plugin too old, need 8ce297e2 or newer (no checkrtl_models pass)"; exit 1

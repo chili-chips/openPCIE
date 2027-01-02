@@ -118,11 +118,11 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
       # Code scanning gets only the new findings, the ones the gate fails on
-      # (sarif-new-only.py matches them against the baseline as the gate does)
+      # (qa-kit/lintcrux/sarif-new-only.py matches them against the baseline as the gate does)
       - name: New findings only, for code scanning
         if: always() && hashFiles('lintcrux.sarif') != ''
         run: |
-          python3 4.build/lintcrux_build/sarif-new-only.py lintcrux.sarif \
+          python3 qa-kit/lintcrux/sarif-new-only.py lintcrux.sarif \
             .lintcrux-baseline.json lintcrux-new.sarif
 
       # A pull request from a fork gets a read-only token: no upload there, the

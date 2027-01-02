@@ -154,7 +154,7 @@ methodology ^SYNTH-6 Warning: The timing for the instance u_soc/(ram_reg_[0-9]+|
 # rule sdc: refclk (refclk_p, 100 MHz) clocks the GTP's PLL0 only, a hard
 # block; the design's flops run on the clocks the MMCM makes from TXOUTCLK.
 # Vivado needs the clock to time the GT
-checkrtl ^src/RC_opensource\.sv:[0-9]+: 'refclk_p' sdc/not_a_clock: clock refclk of the constraints \(checkrtl\.sdc:[0-9]+\) is on this signal, which clocks no flip-flop of the design$
+checkrtl ^src/RC_opensource\.sv:[0-9]+: 'refclk_p' sdc/not_a_clock: clock refclk of the constraints \(checkrtl\.[A-Za-z0-9_]+\.sdc:[0-9]+\) is on this signal, which clocks no flip-flop of the design$
 # xctrl: eduBOS5's divider: a step loads rem by the sign of r_dif, which rem
 # makes; the setup step (md_cnt == 1) loads it from the operands first: a
 # branch whose condition and value do not depend on it, so the X cannot stay
@@ -218,3 +218,8 @@ cdc CDC-6 .* u_soc/u_host_mem/dbg_data_reg\[31:0\]/C +g_fcapz\.u_ela/g_shared\.u
 # 32K-deep banks: byte enables by column, as Vivado picks
 methodology ^SYNTH-6 Warning: The timing for the instance u_soc/u_host_mem/ram_[eo]_reg_[0-9_]+, implemented as a RAM block
 methodology ^SYNTH-[0-9]+ Warning: Byte wide write enable \(BWWE\) is not inferred for Block RAM u_soc/u_host_mem/ram_[eo]_reg_[0-9_]+ because address width
+
+# strobe: fpgacapZero (third-party), the toggle synchronizer's pulse: the XOR
+# of its last two flops, and the OR with the start-up arm flop. One gate
+# after flops, in code we do not change
+strobe ^src/fpgacapZero/fcapz_ela\.v:[0-9]+: '(arm_pulse|any_arm_pulse|reset_pulse)' tick or strobe: driven by

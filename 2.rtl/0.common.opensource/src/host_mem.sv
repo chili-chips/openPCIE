@@ -70,6 +70,7 @@ module host_mem
   localparam int BK_AW = DW_AW - 1;
 
   typedef logic [DW_AW-1:0] dw_addr_t;
+
   typedef logic [BK_AW-1:0] bk_addr_t;
 
   // TLP payload byte 0 is in [31:24]; memory byte 0 in [7:0]
