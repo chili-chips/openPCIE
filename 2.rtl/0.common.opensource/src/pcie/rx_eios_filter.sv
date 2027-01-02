@@ -70,6 +70,8 @@ module rx_eios_filter
   logic      [ 2:0] gt_rx_status_q;
   logic             gt_rx_phy_status_q;
 
+  // synchronous on reset (phy_rdy_n, a pipe_clk flop in phy_top), as in AMD's
+  // PIPE wrapper
   always_ff @(posedge pipe_clk) begin
     if (reset) begin
       reg_state_eios_det    <= EIOS_DET_IDL;

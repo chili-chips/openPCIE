@@ -214,8 +214,14 @@ module init_ctrl
   logic rxusrclk_rst_r1;
   logic rxusrclk_rst_r2;
 
-  always_ff @(posedge pipe_clk) begin
-    if (gtpll0_reset_req) begin
+  // held from pipe_rst_n on; gtpll0_reset_req sets it again, in step with
+  // pipe_clk
+  always_ff @(posedge pipe_clk or negedge pipe_rst_n) begin
+    if (!pipe_rst_n) begin
+      rxusrclk_rst_r1 <= 1'b1;
+      rxusrclk_rst_r2 <= 1'b1;
+    end
+    else if (gtpll0_reset_req) begin
       rxusrclk_rst_r1 <= 1'b1;
       rxusrclk_rst_r2 <= 1'b1;
     end
@@ -240,6 +246,9 @@ module init_ctrl
     end
   end
 
+  // The GT-side blocks (lane_xcvr, speed_ctrl, phase_align, chan_retune) take
+  // these as synchronous resets, as in AMD's pcie_7x PIPE wrapper: each is a
+  // flop on the clock of the logic it resets (drp_clk_reset on clk125)
   assign gtp.rst.gtpll0_reset   = gtpll0_reset_req;
   assign gtp.rst.rxusrclk_reset = rxusrclk_rst_r2;
   assign gtp.rst.drp_clk_reset  = drp_clk_rst_r2;
