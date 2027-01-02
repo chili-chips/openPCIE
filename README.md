@@ -643,13 +643,13 @@ In the end, it is us, the human devs, who are fully responsible for any shortfal
 
 If this project helps your work, give it a ⭐ and cite it 📚:
 
-> Chili.CHIPS (2026). *openPCIE: an open-source PCIe backplane and RTL*. https://github.com/chili-chips/openPCIE
+> Chili.CHIPS (2027). *openPCIE: an open-source PCIe backplane and RTL*. https://github.com/chili-chips/openPCIE
 
 ```bibtex
 @software{openpcie,
   author = {{Chili.CHIPS}},
   title  = {openPCIE: an open-source PCIe backplane and RTL},
-  year   = {2026},
+  year   = {2027},
   url    = {https://github.com/chili-chips/openPCIE}
 }
 ```
