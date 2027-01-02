@@ -121,10 +121,10 @@ module gtp_wrapper
       .SIM_RESET_SPEEDUP  ("FALSE"),
       .SIM_VERSION        ("1.0"),
 
-      // FIXME: openXC7 v1.0.0 ignores these and writes 0x1F03DC (openPCIE #18;
-      // fixed on nextpnr main, nextpnr#84, not yet released); the
-      // board-proven openXC7 bitstream runs on that value, not on this one.
-      // Test on hardware before relying on a fixed nextpnr.
+      // AMD's value (pcie_7x qpll_wrapper), which the Vivado bitstreams run on
+      // the board. openXC7 v1.0.0 ignored it and wrote 0x1F03DC, the value of
+      // the board-tested pre-v1.0.0 openXC7 bitstream; openXC7 main writes this
+      // one (nextpnr#84, openPCIE #18), not on the board yet.
       .PLL0_CFG        (27'h01F024C),
       .PLL1_CFG        (27'h01F024C),
       .PLL_CLKOUT_CFG  (8'd0),
@@ -252,8 +252,22 @@ module gtp_wrapper
   // it is ready; pipe_clk switches when all lanes agree, and holds otherwise.
   // After a runtime PERST#, speed_ctrl still holds the last rate's select
   // until gtpll0_reset clears it, so the vote counts only once that is done.
+  // gtpll0_reset is partly on clk125 (the power-up sequence): two flops
+  // bring it to pipe_clk.
   logic [PCIE_LANES-1:0] pipe_clk_sel_reg1, pipe_clk_sel_reg2;
   logic                  vote_armed;
+  (* ASYNC_REG = "TRUE", SHIFT_EXTRACT = "NO" *) logic gtpll0_reset_s1, gtpll0_reset_s2;
+
+  always_ff @(posedge pipe_clk or negedge pipe_rst_n) begin
+    if (!pipe_rst_n) begin
+      gtpll0_reset_s1 <= 1'b0;
+      gtpll0_reset_s2 <= 1'b0;
+    end
+    else begin
+      gtpll0_reset_s1 <= gtpll0_reset;
+      gtpll0_reset_s2 <= gtpll0_reset_s1;
+    end
+  end
 
   always_ff @(posedge pipe_clk or negedge pipe_rst_n) begin
     if (!pipe_rst_n) begin
@@ -263,7 +277,7 @@ module gtp_wrapper
       pipe_clk_sel      <= 1'b0;
     end
     else begin
-      if (gtpll0_reset) begin
+      if (gtpll0_reset_s2) begin
         vote_armed <= 1'b1;
       end
       pipe_clk_sel_reg1 <= vote_armed ? gtp.pipe_clk_sel : '0;
