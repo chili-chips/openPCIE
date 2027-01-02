@@ -239,22 +239,27 @@ module soc_top
   // write in its request cycle, so the store gets its ready there: no clock
   // lost. The ready they send back one cycle later must not reach the core:
   // it would take it for the data of a load that follows. Only the ready of a
-  // load still waiting for its data goes through.
+  // load still waiting for its data goes through: one that was requested last
+  // cycle and not answered then. With the registered CSR read (the default),
+  // a load may follow a store or a load at once, with no idle cycle between.
   cpu_pc_t        imem_addr;
   logic    [18:0] NC_imem_addr_hi;  // the RAM decodes [12:2]
   logic    [31:0] imem_rdat;
+  logic           load_req;
   logic           load_wait;
   logic           store_rdy;
   logic           edubos5_rdy;
 
   assign NC_imem_addr_hi = imem_addr[31:13];
 
+  assign load_req        = mem.valid & (mem.wstrb == '0);
+
   always_ff @(posedge clk or negedge resetn) begin
     if (!resetn) begin
       load_wait <= 1'b0;
     end
     else begin
-      load_wait <= mem.valid & (mem.wstrb == '0) & ~mem.ready;
+      load_wait <= load_req & ~edubos5_rdy;
     end
   end
 
@@ -266,8 +271,10 @@ module soc_top
       assign edubos5_rdy = mem.ready & load_wait | store_rdy;
     end
     else begin : g_rdy_comb
-      // the CSR answers in the load's request cycle, the RAM one cycle later
-      assign edubos5_rdy = mem.ready & (load_wait | mem.valid & mem.wstrb == '0) | store_rdy;
+      // the CSR answers in the load's request cycle, the RAM one cycle later.
+      // Experimental: a load right after a store would take the store's late
+      // ready, so this needs eduBOS5's idle cycle between the two
+      assign edubos5_rdy = mem.ready & (load_wait | load_req) | store_rdy;
     end
   endgenerate
 
@@ -605,8 +612,10 @@ module soc_top
   end
 
 `ifndef SYNTHESIS
-  // The firmware's contract: at most Max_Payload_Size (128 bytes, 32 DWORDs)
-  // of payload, and the batch within tx_payload. The hardware checks neither:
+  // The firmware's contract: at most 32 DWORDs (128 bytes) of payload, the
+  // Max_Payload_Size every endpoint here takes (the interop build sets 256 for
+  // the endpoint's DMA; the firmware still sends 32 at most), and the batch
+  // within tx_payload. The hardware checks neither:
   // a longer TLP goes out as its header says (the endpoint sees a Malformed
   // TLP), and past the last entry the index wraps. Clocked checks, not an
   // assert property, which Icarus does not support (iverilog#120)
