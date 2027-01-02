@@ -196,6 +196,7 @@ enum {
 #define LIVE_T_CELLS     256u
 #define LIVE_T_FONT      512u
 #define LIVE_COLS        40u
+#define LIVE_ROWS        (2u * (LIVE_T_FONT - LIVE_T_CELLS) / LIVE_COLS)
 
 #define LIVE_OUT         (2u * PIC_DST)
 #define LIVE_MAX         0x2000u

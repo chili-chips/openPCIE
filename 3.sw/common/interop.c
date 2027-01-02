@@ -307,8 +307,7 @@ static int dma_ok(uint32_t d, uint32_t rounds) {
 }
 
 // MPS 128, then 256, MRRS 512 both times; the host memory's CplDs follow MPS
-static uint32_t dma_all(void) {
-    uint32_t cap    = find_pcie_cap();
+static uint32_t dma_all(uint32_t cap) {
     uint32_t rounds = HM_ARG & 0x00FFFFFFu;
     uint32_t bad    = 0;
 
@@ -316,7 +315,7 @@ static uint32_t dma_all(void) {
         rounds = INTEROP_DMA_ROUNDS;
     }
     rep(REP_ROUNDS, rounds);
-    if (cap == 0 || (ep_rd(FT_ID) & ~0x100u) != FT_ID_VALUE) {
+    if ((ep_rd(FT_ID) & ~0x100u) != FT_ID_VALUE) {
         return REP_E_NO_DMA;
     }
 
@@ -593,11 +592,19 @@ static hw_t *live_shapes(const hw_t *s, hw_t *o, const hw_t *end) {
     return o;
 }
 
+// The row and the columns come from the JTAG host: outside the cells, nothing
+// is drawn (0, as live_shapes() on overflow)
 static hw_t *live_text(const hw_t *s, hw_t *o) {
-    volatile uint8_t *cell = (volatile uint8_t *)(s + LIVE_T_CELLS) + LIVE_COLS * s[LIVE_T_ROW];
+    uint32_t          row  = s[LIVE_T_ROW];
+    uint32_t          c0   = s[LIVE_T_C0];
+    uint32_t          c1   = s[LIVE_T_C1];
+    volatile uint8_t *cell = (volatile uint8_t *)(s + LIVE_T_CELLS) + LIVE_COLS * row;
 
+    if (row >= LIVE_ROWS || c1 > LIVE_COLS || c0 > c1) {
+        return 0;
+    }
     for (uint32_t k = 0; k < 32; k++) {
-        for (uint32_t c = s[LIVE_T_C0]; c < s[LIVE_T_C1]; c++) {
+        for (uint32_t c = c0; c < c1; c++) {
             *o++ = s[LIVE_T_FONT + 32 * cell[c] + k];
         }
     }
@@ -664,8 +671,7 @@ static uint32_t live_send(uint32_t bytes) {
 }
 #endif
 
-static void __attribute__((noreturn)) pic_run(void) {
-    uint32_t cap = find_pcie_cap();
+static void __attribute__((noreturn)) pic_run(uint32_t cap) {
     uint32_t ctl = cfg_read32_checked(1, 0, cap + CFG_DEV_CTL) & 0x0000FFFFu;
     uint32_t seq = 0;
 
@@ -696,11 +702,20 @@ static void __attribute__((noreturn)) pic_run(void) {
     }
 }
 
+// The report's end: the result, then the magic, written last
+static int rep_end(uint32_t bad) {
+    rep(REP_RESULT, bad);
+    rep(REP_STAGE, STAGE_DONE);
+    rep(REP_MAGIC, REPORT_MAGIC);
+    return bad ? -1 : 0;
+}
+
 // ---- The test: the report's head, then PIO, DMA and the result --------------
 int interop_test(uint32_t bar0, uint32_t bar2) {
     uint32_t id  = HM_ID;
     uint32_t bad = 0;
     uint32_t boots;
+    uint32_t cap;
 
     if ((id & 0xFFFF0000u) != HM_ID_VALUE) {
         return -1;
@@ -716,7 +731,11 @@ int interop_test(uint32_t bar0, uint32_t bar2) {
     rep(REP_BOOTS, boots);
     rep(REP_CPU_KHZ, CPU_KHZ);
     rep(REP_EP_ID, cfg_read32_checked(1, 0, CFG_ID));
-    rep(REP_LINK, cfg_read32_checked(1, 0, find_pcie_cap() + CAP_LINK_STATUS));
+    // No PCIe Capability (0): no link status, no MPS to set, so no DMA
+    cap = find_pcie_cap();
+    if (cap != 0) {
+        rep(REP_LINK, cfg_read32_checked(1, 0, cap + CAP_LINK_STATUS));
+    }
     for (uint32_t i = 0; i < 3; i++) {
         rep(REP_CNT0_START + i, cfg_read32_checked(1, 0, CFG_EP_CNT0 + 4 * i));
     }
@@ -724,10 +743,13 @@ int interop_test(uint32_t bar0, uint32_t bar2) {
 #ifdef INTEROP_LIVE
     (void)bar2;
     (void)bad;
-    pic_run();
+    if (cap != 0) {
+        pic_run(cap);
+    }
+    return rep_end(REP_E_NO_DMA);
 #else
-    if (HM_ARG >= PIC_FIRST_CMD) {
-        pic_run();
+    if (cap != 0 && HM_ARG >= PIC_FIRST_CMD) {
+        pic_run(cap);
     }
 
     // No BAR2 in the window (bar2 0): Burst PIO is missing, and PIO fails
@@ -735,15 +757,12 @@ int interop_test(uint32_t bar0, uint32_t bar2) {
     if (pio_runs(REP_BAR0, bar0) != 0 || bar2 == 0 || pio_runs(REP_BAR2, bar2) != 0) {
         bad |= REP_E_PIO;
     }
-    bad |= dma_all();
+    bad |= (cap != 0) ? dma_all(cap) : REP_E_NO_DMA;
 
     for (uint32_t i = 0; i < 3; i++) {
         rep(REP_CNT0 + i, cfg_read32_checked(1, 0, CFG_EP_CNT0 + 4 * i));
     }
-    rep(REP_RESULT, bad);
-    rep(REP_STAGE, STAGE_DONE);
-    rep(REP_MAGIC, REPORT_MAGIC);
-    return bad ? -1 : 0;
+    return rep_end(bad);
 #endif
 }
 
