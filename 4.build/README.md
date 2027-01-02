@@ -158,20 +158,21 @@ Add `VARIANT=switched` for RC-switched: `build_artifacts/top.x1g2.switched.bit`.
 
 #### openXC7 timing closure gap
 
-The same RTL that closes in Vivado misses timing in openXC7 at x4 Gen2. `user_clk`, which clocks the SOC and the TLP interface:
+openXC7 misses timing at x4 Gen2. `user_clk`, which clocks the SOC and the TLP interface:
 
-| Build, `user_clk` target | Vivado 2026.2 | openXC7 main, seed 3 |
-|---|---|---|
-| x4 Gen2, 250 MHz | **meets**, WNS +0.036 ns | **148 MHz**, misses |
-| x4 Gen1, 125 MHz | meets | 139 MHz, meets |
-| x1 Gen2, 62.5 MHz | meets | 121 MHz, meets |
+| Build, `user_clk` target | openXC7 main, seed 3 |
+|---|---|
+| x4 Gen2, 250 MHz | **148 MHz**, misses |
+| x4 Gen1, 125 MHz | 139 MHz, meets |
+| x1 Gen2, 62.5 MHz | 121 MHz, meets |
 
+- **Vivado.** The 3-state eduBOS5 alone closes 250 MHz out of context (WNS +0.078 ns, [eduBOS5](../2.rtl/0.common.opensource/src/CPU.eduBOS5/README.md#3-state-timing-no-multicycle-paths)). The whole x4 Gen2 design met 250 MHz in Vivado 2026.2 only with the earlier 3-state core and its multicycle constraints, both gone; it is not re-run on the current core yet.
 - **Routing.** The critical path runs from eduBOS5's ALU (its registered subtract) through 6 LUTs: 6.75 ns, 80% of it routing; two nets cross 29 and 24 rows.
-- **No physical optimisation after routing.** Vivado's last 0.119 ns came from post-route `phys_opt` (in `RC.opensource.tcl`), on 2 cells. nextpnr has none: proposed as [openXC7/nextpnr#251](https://github.com/openXC7/nextpnr/issues/251) and [YosysHQ/nextpnr#1954](https://github.com/YosysHQ/nextpnr/issues/1954).
+- **No physical optimisation after routing.** Vivado runs post-route `phys_opt` (in `RC.opensource.tcl`); it gave the last margin of that earlier closure. nextpnr has none: proposed as [openXC7/nextpnr#251](https://github.com/openXC7/nextpnr/issues/251) and [YosysHQ/nextpnr#1954](https://github.com/YosysHQ/nextpnr/issues/1954).
 - **`make TIMING_OPT=3`** runs openXC7's critical-path placement pass (`-o timing-opt`): seed 2 163.43 MHz (+9%), seed 3 164.77 MHz (+8%), seed 1 101.69 MHz (-12%). Not enough, and not stable.
 - **Block RAM reads** are now timed ([nextpnr#190](https://github.com/openXC7/nextpnr/pull/190)); since the SOC's 250 MHz fixes they are no longer the critical path.
 
-For x4 Gen2, use Vivado until openXC7 closes this gap.
+For x4 Gen2, use Vivado (and check its timing report) until openXC7 closes this gap.
 
 Before the first build ([details](./hw_build.openXC7/README.md)):
 

@@ -101,26 +101,19 @@ Co-simulation is Gen1 only, so only a board test can check this path (pending).
 
 ### Link width, speed and user clock
 
-`PCIE_LANES` (4, 1) and `PCIE_GEN` (1, 2), read by [`link_pkg.sv`](0.common.opensource/src/pcie/link_pkg.sv), set `user_clk`: the clock of `PCIE_2_1` USERCLK, the TRN bus and the SOC (`USER_CLK_FREQ` in [`pcie_pkg.sv`](0.common.opensource/src/pcie/pcie_pkg.sv)). `trn_if` is fixed at 64 bits, so `user_clk` scales to carry the link's bandwidth ([UG477](../0.doc/xilinx/ug477_7Series_IntBlock_PCIe.pdf) table 2-8): 250 MB/s per lane at Gen1 (2.5 GT/s, 8b/10b), twice that at Gen2. Default speed: Gen1 at x4 (x4 Gen2 closes timing in Vivado only), Gen2 at x1.
+`PCIE_LANES` (4, 1) and `PCIE_GEN` (1, 2), read by [`link_pkg.sv`](0.common.opensource/src/pcie/link_pkg.sv), set `user_clk`: the clock of `PCIE_2_1` USERCLK, the TRN bus and the SOC (`USER_CLK_FREQ` in [`pcie_pkg.sv`](0.common.opensource/src/pcie/pcie_pkg.sv)). `trn_if` is fixed at 64 bits, so `user_clk` scales to carry the link's bandwidth ([UG477](../0.doc/xilinx/ug477_7Series_IntBlock_PCIe.pdf) table 2-8): 250 MB/s per lane at Gen1 (2.5 GT/s, 8b/10b), twice that at Gen2. Default speed: Gen1 at x4 (x4 Gen2 misses timing in openXC7, [below](#link-width-speed-and-user-clock)), Gen2 at x1.
 
 | Link | Bandwidth, each way | TRN bus | `user_clk` | `USER_CLK_FREQ` | Status |
 |---|---|---|---|---|---|
 | x1 Gen1 | 250 MB/s | 64-bit | 62.5 MHz | 1 | co-simulation passes |
 | x1 Gen2 (x1 default) | 500 MB/s | 64-bit | 62.5 MHz | 1 | **works on hardware**; co-simulation passes |
 | x4 Gen1 (default) | 1 GB/s | 64-bit | 125 MHz | 2 | co-simulation passes; Vivado meets timing; not tested on hardware |
-| x4 Gen2 | 2 GB/s | 64-bit | 250 MHz | 3 | Vivado meets timing with the 3-state eduBOS5 (below); the link trained on hardware before the user-clock fix, TLPs not re-tested |
+| x4 Gen2 | 2 GB/s | 64-bit | 250 MHz | 3 | timing open on the current core (below); the link trained on hardware before the user-clock fix, TLPs not re-tested |
 | x4 Gen2 | 2 GB/s | 128-bit | 125 MHz | 3, with `USER_CLK2_DIV2` | not implemented, [open for contribution](../CONTRIBUTING.md) |
 
 Vivado and openXC7 both derive `user_clk` through the MMCM: one constraint set fits all four builds. Build commands: [RC-direct](2.RC-direct.opensource/README.md).
 
-**x4 Gen2 runs the SOC at 250 MHz.** The PCIE core and `trn_bridge` meet it; the SOC needs the 3-state eduBOS5, the default CPU at x4 Gen2. Vivado 2026.1, `user_clk` at 250 MHz, before the payload windows (with them, 2026.2 and post-route `phys_opt`: WNS +0.036 ns, [4.build](../4.build/README.md#openxc7-timing-closure-gap)):
-
-| CPU | WNS | Failing paths | Critical path |
-|---|---|---|---|
-| eduBOS5 2-state | -0.98 ns | 411 | instruction RAM -> register file -> ALU adder |
-| eduBOS5 3-state, with multicycle constraints | -0.38 ns | 63 | ALU -> `next_pc` -> instruction RAM address |
-| + fetch from `pc + 1`, refetch after a jump | -0.22 ns | | ALU shifter -> register-file write |
-| + shift result registered | **+0.15 ns** | 0 | load data -> register-file write |
+**x4 Gen2 runs the SOC at 250 MHz.** The PCIE core and `trn_bridge` meet it; the SOC needs the 3-state eduBOS5, the default CPU at x4 Gen2. The 2-state core misses it (instruction RAM -> register file -> ALU adder). The current 3-state core closes it alone, out of context, with no multicycle paths ([eduBOS5](0.common.opensource/src/CPU.eduBOS5/README.md#3-state-timing-no-multicycle-paths)); the whole x4 Gen2 design met it only with the earlier 3-state core and its multicycle constraints, and is not re-run yet ([4.build](../4.build/README.md#openxc7-timing-closure-gap)).
 
 The 3-state core costs 1 more cycle per instruction, 2 more per jump or taken branch ([eduBOS5](0.common.opensource/src/CPU.eduBOS5/README.md)). Two other ways to 2 GB/s, both open for contribution:
 
@@ -181,9 +174,9 @@ openXC7 v1.0.0 (Yosys `read_slang` + nextpnr-himbaechel), part `xc7a200tfbg484-3
 |---|---|---|---|
 | `pipe_clk`, needs 250 MHz | 283.9 MHz | 285.1 MHz | 285.4 MHz |
 | `clk125`, needs 125 MHz | 337.0 MHz | 348.6 MHz | 409.8 MHz |
-| `user_clk` | 157.2 MHz, needs 125 | **181.1 MHz, needs 250** | 148.2 MHz, needs 62.5 |
+| `user_clk` | 157.2 MHz, needs 125 | 181.1 MHz, needs 250 | 148.2 MHz, needs 62.5 |
 
-Fmax is nextpnr's estimate and varies with placement. These figures predate the payload windows (2 more RAMB36) and nextpnr#190, which times block RAM reads: openXC7 main (2026-11-27) meets `user_clk` at x4 Gen1 (139 MHz) and x1 (121 MHz), and misses it at x4 Gen2 (116-152 MHz) ([timing gap](../4.build/README.md#openxc7-timing-closure-gap)). Vivado closes x4 Gen2 ([above](#link-width-speed-and-user-clock)).
+Fmax is nextpnr's estimate and varies with placement. These figures predate the payload windows (2 more RAMB36) and nextpnr#190, which times block RAM reads, so the `user_clk` ones are optimistic. Current `user_clk` on openXC7 main: x4 Gen1 139 MHz, x1 121 MHz, x4 Gen2 148 MHz, which misses 250 ([timing gap](../4.build/README.md#openxc7-timing-closure-gap)).
 
 ### RTL coding rules
 
