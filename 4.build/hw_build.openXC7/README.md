@@ -7,7 +7,7 @@ From RTL to bitstream with **open-source tools only**: no Vivado, no license ser
 
 Both share one RTL, [`2.rtl/0.common.opensource`](../../2.rtl/0.common.opensource) (top `RC_opensource`). Only the firmware and the GT pins differ ([GT channel](#gt-channel)). All commands and output folders: [Building](#building).
 
-| Stage | openXC7 v1.0.0 |
+| Stage | openXC7 main, Yosys 0.72+ ([pins](openxc7.pins.env)) |
 |---|---|
 | SV front end | `yosys read_slang` (or `sv2v`) |
 | Synthesis | `yosys` -> `top.json` |
@@ -27,25 +27,25 @@ rate        = Gen2
 
 It took six fixes, all below: one latent RTL bug and five workarounds for openXC7 defects. Findings were made with pre-v1.0.0 unless stated.
 
-v1.0.0 builds both variants and their configuration checks out; none of its bitstreams has met the board yet. The pre-v1.0.0 flow is gone from the Makefile; commit `54c5409` is the last that has it (`make TOOLCHAIN=old`).
+openXC7 v1.0.0 and main build both variants and their configuration checks out; none of their bitstreams has met the board yet. The pre-v1.0.0 flow is gone from the Makefile; commit `54c5409` is the last that has it (`make TOOLCHAIN=old`).
 
 ---
 
 ## Pre-v1.0.0 and new openXC7 toolchain
 
-| Tool | Pre-v1.0.0, **validated on hardware** | New: openXC7 v1.0.0, as of Sept 2026 |
+| Tool | Pre-v1.0.0, **validated on hardware** | New: openXC7 main, in use ([`openxc7.pins.env`](openxc7.pins.env)) |
 |---|---|---|
-| nextpnr | `nextpnr-xilinx` `45a986b` (Apr 2026), now archived | [`openXC7/nextpnr`](https://github.com/openXC7/nextpnr), the *himbaechel* Xilinx engine |
-| Yosys | 0.38, openXC7 snap | v0.69 |
-| Bitstream | prjxray `fasm2frames` + `xc7frames2bit`, openXC7 snap | `fpga-as` replaces them; we keep the prjxray pair until `fpga-as` is fixed (row 27) |
+| nextpnr | `nextpnr-xilinx` `45a986b` (Apr 2026), now archived | [`openXC7/nextpnr`](https://github.com/openXC7/nextpnr), the *himbaechel* Xilinx engine, main `7fda1fcb` |
+| Yosys | 0.38, openXC7 snap | 0.72+25, from the OSS CAD Suite; **0.72 or later** (v1.0.0's 0.69 gets `CLKSWING_CFG` wrong, row 19) |
+| Bitstream | prjxray `fasm2frames` + `xc7frames2bit`, openXC7 snap | the same pair, prjxray `d599ac68`; `fpga-as` is the option (row 27) |
 | SV conversion | `sv2v` | `read_slang`; `sv2v` optional |
 | Formal, optional | | Yosys `sat`; [EBMC](https://www.cprover.org/ebmc/) 6.1 |
 
-The snap and the one-line installer are gone. Build the new toolchain with [`toolchain-sources-builder.sh`](https://github.com/openXC7/toolchain-installer) (below), or install it through Nix or Apio. To rebuild the board-tested bitstream: check out `54c5409` and run `make TOOLCHAIN=old LANES=1` there, with nextpnr-xilinx `45a986b` from the archived repo (its README has the steps).
+The snap and the one-line installer are gone. Build the new toolchain with [`toolchain-sources-builder.sh`](https://github.com/openXC7/toolchain-installer) (below), or install it through Nix or Apio. To rebuild the board-tested bitstream: check out `54c5409` and run `make TOOLCHAIN=old LANES=1 NEXTPNR_SRC=<nextpnr-xilinx folder>` there, with nextpnr-xilinx `45a986b` from the archived repo (its README has the steps). `NEXTPNR_SRC` is needed: that Makefile's default is another machine's folder.
 
 ### Building with the new toolchain
 
-**1. Toolchain**, into a user-owned prefix (only the package install needs `sudo`):
+**1. Toolchain**, into a user-owned prefix (only the package install needs `sudo`). Set the hashes at the top of `toolchain-sources-builder.sh` to the commits in [`openxc7.pins.env`](openxc7.pins.env) first:
 
 ```bash
 git clone https://github.com/openXC7/toolchain-installer && cd toolchain-installer
@@ -54,9 +54,11 @@ INSTALL_PREFIX=$HOME/opt/openxc7 ./toolchain-sources-builder.sh all
 
 It installs missing Ubuntu packages, then builds Yosys, nextpnr, prjxray and `fpga-as`: about 14 minutes (Ubuntu 24.04 in WSL2, 16 threads).
 
-**2. sv2v**, optional with v1.0.0 ([Prerequisites](#2-sv2v)). We used v0.0.13.
+**2. Yosys 0.72 or later**: the [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build/releases)'s (we use 2026-12-17, Yosys 0.72+25), its `bin` on `PATH`. `set-env.sh` puts the openXC7 `bin` first; if that holds an older Yosys, `export YOSYS=<suite>/bin/yosys`. Older ones get `IBUFDS_GTE2`'s `CLKSWING_CFG` wrong; `set-env.sh` flags them and the build refuses them (`make check-yosys`).
 
-**3. Build:** `source ../set-env.sh`, then [Building](#building). `set-env.sh` finds openXC7 in `~/opt/openxc7` or `/opt/openxc7`.
+**3. sv2v**, optional ([Prerequisites](#2-sv2v)). We used v0.0.13.
+
+**4. Build:** `source ../set-env.sh`, then [Building](#building). `set-env.sh` finds openXC7 in `~/opt/openxc7` or `/opt/openxc7`.
 
 The chipdb now comes from `xilinx_gen.py` instead of `bbaexport.py`. Synthesis and P&R are called as before: the new `nextpnr-xilinx` is a shim that hands the same options to `nextpnr-himbaechel`.
 
@@ -75,24 +77,24 @@ The chipdb now comes from `xilinx_gen.py` instead of `bbaexport.py`. Synthesis a
 3. Expected and verified harmless, see [Clocks](#clocks).
 4. RC-switched 274 MHz.
 
-Defects that still bite on v1.0.0: [openXC7 findings](#openxc7-findings). The design-side fixes are in the RTL, so v1.0.0 builds get them too.
+Defects still open: [openXC7 findings](#openxc7-findings). The design-side fixes are in the RTL, so every toolchain's build gets them.
 
 ## Native SV within Yosys, through Slang
 
 Open-source Yosys long read only a subset of SystemVerilog: no packages, interfaces with modports or packed structs, all used here. Hence sv2v; full SystemVerilog took the commercial Verific front end (YosysHQ Tabby CAD Suite).
 
-Since **Yosys 0.67**, Yosys has its own SystemVerilog front end, `read_slang`: the [slang](https://github.com/MikePopoloski/slang) compiler, through [sv-elab](https://github.com/povik/sv-elab). With v1.0.0 it is our default: plain `make`, no sv2v.
+Since **Yosys 0.67**, Yosys has its own SystemVerilog front end, `read_slang`: the [slang](https://github.com/MikePopoloski/slang) compiler, through [sv-elab](https://github.com/povik/sv-elab). It is our default: plain `make`, no sv2v.
 
-**Our SystemVerilog goes in unchanged:** all 35 files (32 with PicoRV32: packages, interfaces, structs, the CPU), no language errors. Synthesis takes about 10 s, the whole build 2 min 26 s (2 min 13 s with sv2v).
+**Our SystemVerilog goes in unchanged:** all 37 files, with any of the CPUs (packages, interfaces, structs, the CPU), no language errors. Synthesis takes about 10 s, the whole build 2 min 26 s (2 min 13 s with sv2v).
 
 **The Xilinx primitives need three workarounds** for upstream gaps:
 
 | Problem | Workaround |
 |---|---|
-| Primitives need declarations with parameters (a) | [`gen_xilinx_bb.py`](../../qa-kit/lint/gen_xilinx_bb.py) writes them for the 9 primitives used |
+| Primitives need declarations with parameters (a) | [`gen_xilinx_bb.py`](../../qa-kit/lint/gen_xilinx_bb.py) writes them for the 10 primitives used (11 with `FCAPZ=1`: `BSCANE2`) |
 | No `real` parameters on primitives ([sv-elab#282](https://github.com/povik/sv-elab/issues/282)) | MMCM real settings behind `` `ifndef SYN_YOSYS_BUG `` (b) |
 
-- (a) Yosys's blackboxes have no parameters, and its `cells_sim.v` fails slang's checks ([yosys#6499](https://github.com/YosysHQ/yosys/issues/6499)). So the script takes the declarations from Yosys's own library; the Makefile runs it. Yosys main (after 0.70) adds `read_slang --target xilinx`, which loads that library itself ([yosys#6262](https://github.com/YosysHQ/yosys/pull/6262), [sv-elab#396](https://github.com/povik/sv-elab/pull/396)). On our design it still trips twice: `FDCE`'s `specify` block (6 errors, [yosys#6499](https://github.com/YosysHQ/yosys/issues/6499), fixed on main after 0.71) and `MMCME2_ADV`'s `real` defaults (sv-elab#282). Patch both out, and it builds the same hard blocks, but `CLKSWING_CFG` comes out `"TRUE"` (yosys#6322).
+- (a) Yosys's blackboxes have no parameters, and its `cells_sim.v` fails slang's checks ([yosys#6499](https://github.com/YosysHQ/yosys/issues/6499)). So the script takes the declarations from Yosys's own library; the Makefile runs it. Yosys main (after 0.70) adds `read_slang --target xilinx`, which loads that library itself ([yosys#6262](https://github.com/YosysHQ/yosys/pull/6262), [sv-elab#396](https://github.com/povik/sv-elab/pull/396)). On our design it still trips twice: `FDCE`'s `specify` block (6 errors, [yosys#6499](https://github.com/YosysHQ/yosys/issues/6499), fixed in 0.72) and `MMCME2_ADV`'s `real` defaults (sv-elab#282). Patch both out, and it builds the same hard blocks, but `CLKSWING_CFG` comes out `"TRUE"` (yosys#6322).
 - (b) In `clk_rst_gen.sv`. The settings are all defaults, and this flow defines `SYN_YOSYS_BUG`.
 
 **Versus the sv2v build**, the FASM differs in only 9 `GTPE2_CHANNEL` fields our RTL leaves unset. `read_slang` passes Xilinx's defaults; sv2v leaves them to nextpnr. So the slang build is the closer one to Vivado. Not on the board yet.
@@ -209,7 +211,7 @@ Optional (`make FRONTEND=sv2v`), and still the more mature path. Pre-v1.0.0 Yosy
 
 ```bash
 wget https://github.com/zachjs/sv2v/releases/latest/download/sv2v-Linux.zip
-unzip sv2v-Linux.zip && install -Dm755 sv2v-Linux/sv2v /usr/local/bin/sv2v
+unzip sv2v-Linux.zip && install -Dm755 sv2v-Linux/sv2v ~/.local/bin/sv2v
 ```
 
 ### 3. firmware.hex
@@ -232,7 +234,7 @@ make -f MakefileCSR       # -> csr_build/generated-files/{csr_pkg,csr}.sv
 ```bash
 source ../set-env.sh                    # once per shell
 make check-env                          # tools present
-make check-sources                      # every RTL file and firmware.hex present
+make check-sources                      # every RTL and XDC file present (firmware.hex is built per build)
 make                                    # x4 Gen1 (default)  -> build_artifacts/top.x4g1.direct.bit
 make GEN=2                              # x4 Gen2            -> build_artifacts/top.x4g2.direct.bit
 make LANES=1                            # x1 Gen2            -> build_artifacts/top.x1g2.direct.bit
@@ -353,7 +355,7 @@ Usage of each script is in its header.
 
 - **`run-lint.sh`** lints in phases: our tags, Verilator, Yosys `check`, the reset, initial-value, RAM, IOB-flop and strobe rules on the Yosys netlist (RAM by depth: LUT RAM up to 256 words, block RAM deeper, whatever the width), [checkrtl](https://github.com/chipsalliance/uhdm2rtlil/tree/main/src/plugins/checkrtl) (clock and reset crossings, the clocks against the XDC; models of the clock primitives in [`checkrtl_models/`](checkrtl_models/README.md)), slang (Yosys `read_slang`), Verible, and Vivado `report_cdc`, `check_timing` and `report_methodology` (one run). The same phases and helpers as openCologne-PCIE and wireguard-fpga. A phase whose tool is missing fails the run (`LINT_ALLOW_SKIP=1` accepts it for a partial local run, never in CI). Anything not waived fails. Waive reviewed findings inline, `.PIN (/*LINT:OK*/)` on an unused instance output (flagged on an input), or, where no line is ours (generated code), in `run-lint-waivers.txt`.
 - **`run-format.sh`** applies the project style: `begin` ... `end` around every single-statement body, then `verible-verilog-format`. `--check` changes nothing and exits 1 on an unformatted file. Rules: [2.rtl/README.md](../../2.rtl/README.md#rtl-coding-rules).
-- **`run-leq.sh`** proves with the v1.0.0 Yosys that two versions of the whole design (`RC_opensource`: PCIE stack, SOC, CPU, CSR) behave the same. Run it on RTL cleanups, before co-sim and the board. Hard macros are black boxes whose pins are compared. Logic constant only after reset comes out unproven and needs a human look.
+- **`run-leq.sh`** proves with Yosys that two versions of the whole design (`RC_opensource`: PCIE stack, SOC, CPU, CSR) behave the same. Run it on RTL cleanups, before co-sim and the board. Hard macros are black boxes whose pins are compared. Logic constant only after reset comes out unproven and needs a human look.
 
 ---
 
@@ -406,7 +408,7 @@ Every openXC7 issue this project hit, rechecked on v1.0.0 (nextpnr `3e5c2cdd`); 
 | # | Finding | Status | openPCIE | Upstream |
 |---|---|---|---|---|
 | 1 | GT attribute defaults differ from Xilinx's | open; still on main | [#4](https://github.com/chili-chips/openPCIE/issues/4) | [nextpnr#21](https://github.com/openXC7/nextpnr/issues/21) |
-| 19 | Yosys: wrong `CLKSWING_CFG` default | fixed on Yosys main ([yosys#6562](https://github.com/YosysHQ/yosys/pull/6562)), after 0.71; our Yosys (OSS CAD Suite 2026-12-09) gives `2'b11`, our fix removed | [#5](https://github.com/chili-chips/openPCIE/issues/5) | [yosys#6498](https://github.com/YosysHQ/yosys/issues/6498) |
+| 19 | Yosys: wrong `CLKSWING_CFG` default | fixed in Yosys 0.72 ([yosys#6562](https://github.com/YosysHQ/yosys/pull/6562)); our Yosys (OSS CAD Suite 2026-12-17, 0.72+25) gives `2'b11`. The RTL workaround is gone, so the build needs 0.72 or later (`make check-yosys`) | [#5](https://github.com/chili-chips/openPCIE/issues/5) | [yosys#6498](https://github.com/YosysHQ/yosys/issues/6498) |
 | 20 | sv-elab: no `real` primitive parameters | new, Slang; blocks `read_slang --target xilinx` on main (`MMCME2_ADV`) | [#6](https://github.com/chili-chips/openPCIE/issues/6) | [sv-elab#282](https://github.com/povik/sv-elab/issues/282) |
 | 24 | No XPM / UNIMACRO libraries | open; [shims](#shims) stand in | - | - |
 | 26 | `set_multicycle_path` cannot reach registers | new (a); merged on main 2 Nov, no release yet: sign fix (nextpnr#145), multicycle Fmax (nextpnr#150), Fmax skew fix (nextpnr#149), tag value check (nextpnr#154), XDC selectors (nextpnr#153), LUT-RAM tags (nextpnr#152). Main: every `-to` form we tried works; `-from` and `get_pins` are still dropped | [#9](https://github.com/chili-chips/openPCIE/issues/9) | [nextpnr#182](https://github.com/openXC7/nextpnr/issues/182) |

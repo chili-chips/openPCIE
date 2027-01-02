@@ -93,13 +93,19 @@ _se_tool() {
 
 _se_msg "openPCIE build environment"
 
-# ---- openXC7 v1.0.0 (Yosys, nextpnr-himbaechel, fpga-as, prjxray-db) -------
+# ---- openXC7 main (nextpnr-himbaechel, prjxray, fpga-as, prjxray-db), Yosys --
+# The commits and the Yosys minimum: hw_build.openXC7/openxc7.pins.env
 _se_msg "openXC7:"
 _se_x7=""
 for d in "${OPENXC7_ROOT:-}" "${NEXTPNR_XILINX_DIR:-}" "$HOME/opt/openxc7" /opt/openxc7; do
     [ -n "$d" ] && [ -x "$d/bin/nextpnr-himbaechel" ] && { _se_x7=$d; break; }
 done
-_se_hint_x7="openXC7 v1.0.0: toolchain-sources-builder.sh from github.com/openXC7/toolchain-installer, into ~/opt/openxc7 or /opt/openxc7 (or set OPENXC7_ROOT)"
+_se_hint_x7="openXC7 main: toolchain-sources-builder.sh from github.com/openXC7/toolchain-installer, at the commits in hw_build.openXC7/openxc7.pins.env, into ~/opt/openxc7 or /opt/openxc7 (or set OPENXC7_ROOT)"
+# Yosys below YOSYS_MIN gets IBUFDS_GTE2's CLKSWING_CFG wrong: the bitstream
+# build refuses it (make check-env), so it is flagged here too
+_se_ymin=$(sed -n 's/^YOSYS_MIN=//p' "$(dirname "${BASH_SOURCE[0]:-$0}")/hw_build.openXC7/openxc7.pins.env" 2>/dev/null)
+_se_ymin=${_se_ymin:-0.72}
+_se_hint_ys="Yosys $_se_ymin+ (older ones get IBUFDS_GTE2 CLKSWING_CFG wrong, the bitstream build refuses them): the OSS CAD Suite from github.com/YosysHQ/oss-cad-suite-build/releases, its bin on PATH (or set YOSYS)"
 if [ -n "$_se_x7" ]; then
     _se_msg "  OPENXC7_ROOT       $_se_x7"
     _se_set OPENXC7_ROOT              "$_se_x7"
@@ -111,8 +117,8 @@ else
     _se_msg "  OPENXC7_ROOT       MISSING"
     _se_need "$_se_hint_x7"
 fi
-_se_tool YOSYS              yosys              0.67  '$T -V'        "$_se_hint_x7"
-_se_tool YOSYS_CONFIG       yosys-config       ""    ''             "$_se_hint_x7"
+_se_tool YOSYS              yosys              "$_se_ymin" '$T -V'  "$_se_hint_ys"
+_se_tool YOSYS_CONFIG       yosys-config       ""    ''             "$_se_hint_ys"
 _se_tool NEXTPNR_HIMBAECHEL nextpnr-himbaechel ""    '$T --version' "$_se_hint_x7"
 _se_tool NEXTPNR_XILINX     nextpnr-xilinx     ""    ''             "$_se_hint_x7"
 _se_tool BBASM              bbasm              ""    ''             "$_se_hint_x7"
@@ -241,7 +247,7 @@ fi
     _se_msg "(report only -- 'source' this file to set the variables)"
 
 [ "$_se_zng" = 0 ] && unsetopt null_glob
-unset _se_csh _se_src _se_zng _se_path0 _se_bad _se_todo _se_x7 _se_hint_x7 _se_rv _se_hint_rv \
+unset _se_csh _se_src _se_zng _se_path0 _se_bad _se_todo _se_x7 _se_hint_x7 _se_ymin _se_hint_ys _se_rv _se_hint_rv \
       _se_hint_rdl _se_vb _se_hint_cc _se_hint_viv _se_vv _se_vver _se_ui
 unset -f _se_msg _se_set _se_need _se_num _se_ge _se_newest _se_tool _se_vsib
 

@@ -33,7 +33,8 @@ Validated versions. "Board": bitstream tested on hardware; "builds": completes, 
 
 | Tool | Version | Used for | Status |
 |---|---|---|---|
-| openXC7 v1.0.0 (1) | Yosys 0.69, nextpnr 3e5c2cdd | bitstream, default (`read_slang`) | builds, x4 and x1 |
+| openXC7 main (1) | nextpnr-himbaechel `7fda1fcb` (2026-12-11), prjxray `d599ac68` | bitstream, default (`read_slang`) | builds, x4 and x1 |
+| Yosys | 0.72+25 (`6655329b`), from OSS CAD Suite 2026-12-17; 0.72 or later needed (`IBUFDS_GTE2` `CLKSWING_CFG`, [yosys#6562](https://github.com/YosysHQ/yosys/pull/6562)) | synthesis (`read_slang`), `run-lint.sh`, `run-leq.sh` | builds, checks |
 | openXC7 pre-v1.0.0 (2) | Yosys 0.38, nextpnr-xilinx 45a986b | `build_artifacts/pre-v1.0.0/`, flow removed after `54c5409` | board, x1 |
 | sv2v | v0.0.13 | `FRONTEND=sv2v` | builds |
 | AMD Vivado | 2026.2 (2026.1 or later) | co-sim (`xsim`), `run-lint.sh` cdc, check-timing and methodology phases, implementation | runs, checks |
@@ -42,21 +43,21 @@ Validated versions. "Board": bitstream tested on hardware; "builds": completes, 
 | cppcheck, clang-tidy, clang-format | 2.19.0, 21.1.6, 21.1.8 | [`sw_build/run-fw-qa.sh`](sw_build/run-fw-qa.sh): firmware QA (qa-kit), with the -Os, -O1 and -O2 builds; report only until its findings are cleared (`fw-lite.yml`, `FW_GATE_STEPS: none`) | checks |
 | GCC, host | 10+ (4) | co-sim (VProc, pcievhost) | runs |
 | Verilator | 5.055 (devel, master `v5.054-659-g929d7281`, 2026-12-17; CI builds the same) | `run-lint.sh`, `run-lintcrux.sh` | checks |
-| JanusHDL | 0.22.0 | co-sim of the RC model (`make SIM=janushdl RC=model run`); free, closed source | runs: `PHY=none` x1 and x4, `PHY=core` x1 pass |
+| JanusHDL | 0.42.0 | co-sim of the RC model (`make SIM=janushdl RC=model run`); free, closed source | runs: `PHY=none` x1 and x4, `PHY=core` x1 pass |
 | Verible | v0.0-4302-gc6b29d62 | `run-format.sh`, `run-lint.sh`, `run-lintcrux.sh` | formats, checks |
 | checkrtl (Yosys plugin, chipsalliance/uhdm2rtlil) | `80c03eb8` (2026-12-18), built for the Yosys in use; CI builds the same for OSS CAD Suite 2026-12-17 | `run-lint.sh` checkrtl phase: clock and reset crossings, the clocks against the XDC | checks |
 | LintCrux CLI | 2.0.0 (free), with svlint v0.9.5 and slang from OSS CAD Suite 2026-12-17 | [`run-lintcrux.sh`](lintcrux_build/run-lintcrux.sh): Verilator, Verible, slang and svlint in one run, gated by an empty baseline (`lintcrux.yml`, SARIF to code scanning) | checks |
 | ABC (`yosys-abc`) | 1.01, in the OSS CAD Suite's Yosys 0.72+25 (`6655329b`) | formal: the engine of riscv-formal's checks on eduBOS5 (`bmc3`) | checks |
-| SymbiYosys (`sby`) | v0.69 | formal: riscv-formal on eduBOS5, with ABC `bmc3` | checks |
+| SymbiYosys (`sby`) | v0.71-7 (main `b21f778`) | formal: riscv-formal on eduBOS5, with ABC `bmc3` | checks |
 | Z3 | 5.3.1 (pip `z3-solver`) | formal: replays a riscv-formal failure | runs |
-| WaveCrux Pro | 1.1.1 | waveforms, RISC-V decoding (built in) | runs |
+| WaveCrux Pro | 1.2.0 | waveforms, RISC-V decoding (built in) | runs |
 | Ferrite wavecrux-decoders | pcie-v0.2.0, pcie-tlp-v0.1.1 (5) | PIPE, DLL and TLP decoding in WaveCrux | runs |
-| Python | 3.12 | build scripts | runs |
-| openFPGALoader | 1.1.1 | loading the bitstream over JTAG | not yet used on the board |
+| Python | 3.14 | build scripts | runs |
+| openFPGALoader | 1.2.0 | loading the bitstream over JTAG | not yet used on the board |
 | usbipd-win | 5.3.0 | JTAG cable into WSL (Windows side) | not yet used on the board |
 | usbutils (`lsusb`) | 017 | checking the cable in WSL | runs |
 
-1. Yosys 0.69 (9f75ca1f9), nextpnr-himbaechel 1.0.0-41-g3e5c2cdd, fpga-as
+1. nextpnr-himbaechel 1.0.0-597-g7fda1fcb, prjxray-db `61b0b32f`, fpga-as `4939337a`: the commits in [`openxc7.pins.env`](hw_build.openXC7/openxc7.pins.env), built with openXC7's `toolchain-sources-builder.sh`. openXC7 v1.0.0 (Yosys 0.69) built this design too, but its Yosys gets `CLKSWING_CFG` wrong
 2. Yosys, nextpnr-xilinx, prjxray
 3. regblock 1.3.1, html 2.12.2, markdown 1.0.3, c-header 1.1.0; systemrdl-compiler 1.33.0
 4. C++20; validated with 15.2.0
@@ -140,7 +141,7 @@ Two independent flows, same device: `xc7a200tfbg484-3` on the Acorn CLE-215+.
 
 ### Opensource openXC7 flow
 
-In [`hw_build.openXC7`](./hw_build.openXC7) ([README](./hw_build.openXC7/README.md)); no proprietary tool in the chain. Default: openXC7 v1.0.0.
+In [`hw_build.openXC7`](./hw_build.openXC7) ([README](./hw_build.openXC7/README.md)); no proprietary tool in the chain. Tested with openXC7 main and the OSS CAD Suite's Yosys 0.72 ([Tool versions](#tool-versions)).
 
 | Build | Chain | Output |
 |---|---|---|
@@ -153,7 +154,7 @@ In [`hw_build.openXC7`](./hw_build.openXC7) ([README](./hw_build.openXC7/README.
 
 Add `VARIANT=switched` for RC-switched: `build_artifacts/top.x1g2.switched.bit`. Each build has its own work folder and makes the firmware of its variant, so a bitstream always carries the matching one. `make check-env` checks the tools.
 
-**Verified on hardware:** the pre-v1.0.0 bitstream (`build_artifacts/pre-v1.0.0/`) brings the link up at **Gen2** against a second Artix-7 board as endpoint, as does the Vivado bitstream from the same RTL. The v1.0.0 bitstreams build; not on the board yet.
+**Verified on hardware:** the pre-v1.0.0 bitstream (`build_artifacts/pre-v1.0.0/`) brings the link up at **Gen2** against a second Artix-7 board as endpoint, as does the Vivado bitstream from the same RTL. The bitstreams of the current toolchain build; not on the board yet.
 
 #### openXC7 timing closure gap
 

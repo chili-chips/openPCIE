@@ -39,9 +39,10 @@
 # =============================================================================
 
 # ---- openXC7 toolchain and front end ----------------------------------------
-# openXC7 v1.0.0, as built by toolchain-sources-builder.sh
-# (github.com/openXC7/toolchain-installer): Yosys with read_slang, the
-# himbaechel engine behind a nextpnr-xilinx shim, prjxray, fpga-as. Source
+# openXC7 main, as built by toolchain-sources-builder.sh
+# (github.com/openXC7/toolchain-installer) at the commits in openxc7.pins.env:
+# the himbaechel engine behind a nextpnr-xilinx shim, prjxray, fpga-as; Yosys
+# with read_slang from the OSS CAD Suite, YOSYS_MIN or later. Source
 # ../set-env.sh first; it sets NEXTPNR_XILINX_DIR and PRJXRAY_DB_DIR from the
 # openXC7 prefix. The pre-v1.0.0 flow (nextpnr-xilinx 45a986b, Yosys 0.38) that
 # built the board-tested bitstreams in build_artifacts/pre-v1.0.0/ is gone;
@@ -84,6 +85,10 @@ OPENXC7_PYTHON     ?= python3
 # in the v1.0.0 pin (hansfbaier/fpga-assembler cf0e3f08). Make fpga-as the
 # default again once the toolchain ships the fix.
 ASSEMBLER          ?= prjxray
+
+# Yosys below YOSYS_MIN gets IBUFDS_GTE2's CLKSWING_CFG wrong (yosys#6562):
+# check-yosys refuses it, before every synthesis
+YOSYS_MIN := $(shell sed -n 's/^YOSYS_MIN=//p' openxc7.pins.env)
 
 # NEXTPNR_XILINX is the openXC7 shim that translates the nextpnr-xilinx flags
 # for the himbaechel engine; it runs the engine named here
@@ -280,7 +285,7 @@ CPU_DEFS = $(if $(filter picorv32,$(CPU)),-DSOC_CPU_PICORV32) \
 # PHONY
 # =============================================================================
 
-.PHONY: all convert extract check-env check-sv2v check-sources \
+.PHONY: all convert extract check-env check-yosys check-sv2v check-sources \
         clean clean-converted clean-all info help FORCE
 
 # Must be explicit. The default goal is otherwise the first target in the file,
@@ -311,7 +316,7 @@ help:
 	@echo "   Any non-default CPU, FRONTEND, ASSEMBLER, SEED, TIMING_OPT or FCAPZ keeps its bitstream in"
 	@echo "   $(WORK_ROOT)/<build>/, so it never replaces a committed one."
 	@echo " make convert         sv2v conversion + splitting only (FRONTEND=sv2v)"
-	@echo " make check-env       verify the tools are present"
+	@echo " make check-env       verify the tools are present (Yosys $(YOSYS_MIN)+)"
 	@echo " make check-sources   verify all source files exist"
 	@echo " make info            print the configuration"
 	@echo " make clean           remove $(WORK)/"
@@ -349,8 +354,8 @@ info:
 # CHECKS
 # =============================================================================
 
-check-env:
-	@echo "Checking tools (openXC7 v1.0.0, FRONTEND=$(FRONTEND))..."
+check-env: check-yosys
+	@echo "Checking tools (openXC7, FRONTEND=$(FRONTEND))..."
 	@$(if $(filter sv2v,$(FRONTEND)),command -v $(SV2V) > /dev/null || (echo "ERROR: $(SV2V) not found (see: make check-sv2v)" && exit 1),true)
 	@command -v $(YOSYS)              > /dev/null || (echo "ERROR: $(YOSYS) not found"                 && exit 1)
 	@command -v $(YOSYS_CONFIG)       > /dev/null || (echo "ERROR: $(YOSYS_CONFIG) not found"          && exit 1)
@@ -365,6 +370,13 @@ check-env:
 	@test -f "$(XILINX_GEN)"    || (echo "ERROR: chipdb generator not found: $(XILINX_GEN)" && exit 1)
 	@$(if $(filter slang,$(FRONTEND)),$(YOSYS) -p help 2>/dev/null | grep -q read_slang || (echo "ERROR: this yosys has no read_slang (needs 0.67+)" && exit 1),true)
 	@echo "OK -- all tools present"
+
+check-yosys:
+	@v=$$($(YOSYS) -V 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -1); \
+	if [ "$$(printf '%s\n%s\n' "$${v:-0}" "$(YOSYS_MIN)" | sort -V | head -1)" != "$(YOSYS_MIN)" ]; then \
+	    echo "ERROR: $(YOSYS) is Yosys $${v:-?}; this build needs $(YOSYS_MIN) or later (CLKSWING_CFG, openxc7.pins.env)"; \
+	    exit 1; \
+	fi
 
 check-sv2v:
 	@command -v $(SV2V) > /dev/null 2>&1 || ( \
@@ -458,7 +470,7 @@ XILINX_PRIMS = PCIE_2_1 GTPE2_CHANNEL GTPE2_COMMON MMCME2_ADV IBUFDS_GTE2 \
 SLANG_DEFS   = -D SYN_YOSYS_BUG -D PCIE_LANES=$(LANES) -D PCIE_GEN=$(GEN) $(CPU_DEFS) \
                $(if $(filter 1,$(FCAPZ)),-G FCAPZ=1 -I $(FCAPZ_DIR))
 
-$(WORK)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(FIRMWARE) ../../qa-kit/lint/gen_xilinx_bb.py FORCE
+$(WORK)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(FIRMWARE) ../../qa-kit/lint/gen_xilinx_bb.py FORCE | check-yosys
 	@echo "================================================================"
 	@echo " Synthesis (Yosys read_slang, no sv2v)  --  top: $(TOP), part: $(PART)"
 	@echo "================================================================"
@@ -475,7 +487,7 @@ $(WORK)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(FIRMWARE) ../../qa-kit/lint/ge
 	python3 ../../qa-kit/lint/check-lutram.py $@
 	@echo "OK -> $@"
 else
-$(WORK)/top.json: $(EXTRACT_TIMESTAMP) $(PURE_V_FILES) $(FIRMWARE)
+$(WORK)/top.json: $(EXTRACT_TIMESTAMP) $(PURE_V_FILES) $(FIRMWARE) | check-yosys
 	@echo "================================================================"
 	@echo " Synthesis (Yosys)  --  top: $(TOP), part: $(PART)"
 	@echo "================================================================"

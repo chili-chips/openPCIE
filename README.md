@@ -444,7 +444,7 @@ Planned as a simple EP BFM; grown, after NLnet's questions, into a full SoC co-s
 
 _ScalePNR_ was planned as a fallback for _nextpnr-xilinx_'s timing shortcomings; it was not needed. The _nextpnr-xilinx_ bitstream brings the link up at **Gen2** on hardware, as Vivado does. That took six fixes: one latent RTL bug and five workarounds for openXC7 defects, documented with the filed issues in [4.build/hw_build.openXC7](4.build/hw_build.openXC7/README.md).
 
-The design now builds with [_openXC7_ 1.0.0](https://lnkd.in/p/gsDArjSt), what _"ScalePNR"_ evolved into: _Yosys 0.69_ with integrated _**Slang**_, _**nextpnr-himbaechel**_ and _**fpga-as**_. Slang makes the sv2v prep step unnecessary; sv2v stays as a cross-check option. We assemble with _fasm2frames_ and _xc7frames2bit_, as _fpga-as_ writes one GTP setting wrong ([#12](https://github.com/chili-chips/openPCIE/issues/12)). The 1.0.0 bitstreams are not tested on hardware yet; the Gen2 result is from the earlier flow.
+The design now builds with [_openXC7_](https://lnkd.in/p/gsDArjSt) (1.0.0, now main), what _"ScalePNR"_ evolved into: _Yosys_ with integrated _**Slang**_ (0.72 or later, from the OSS CAD Suite), _**nextpnr-himbaechel**_ and _**fpga-as**_. Slang makes the sv2v prep step unnecessary; sv2v stays as a cross-check option. We assemble with _fasm2frames_ and _xc7frames2bit_; _fpga-as_ 1.0.0 wrote one GTP setting wrong ([#12](https://github.com/chili-chips/openPCIE/issues/12)). The new toolchain's bitstreams are not tested on hardware yet; the Gen2 result is from the earlier flow ([versions](4.build/README.md#tool-versions)).
 
 --------------------
 
