@@ -228,6 +228,7 @@ module host_mem
   logic                      rx_ours_q;
   logic                      rx_ours;
   logic                      rx_take;
+  logic                      rx_hold;
   pcie_tlp_dw0_t             b_dw0;
   logic          [     31:0] b_lo;
   logic          [     31:0] b_hi;
@@ -261,8 +262,11 @@ module host_mem
   assign rx_soc.tuser  = rx.tuser;
   assign rx_soc.tlast  = rx.tlast;
   assign rx_soc.tvalid = rx.tvalid & ~rx_ours;
-  assign rx.tready     = rx_ours ? (~cpu_st & ~rq_full) : rx_soc.tready;
-  assign rx_take       = rx.tvalid & rx_ours & ~cpu_st & ~rq_full;
+  // A full MRd queue holds off only an MRd, at its second beat, where it would
+  // be queued: an MWr at the head is not held off by the reads queued before it
+  assign rx_hold       = cpu_st | ((r_st == R_H2) & ~tlp_has_data(r_dw0) & rq_full);
+  assign rx.tready     = rx_ours ? ~rx_hold : rx_soc.tready;
+  assign rx_take       = rx.tvalid & rx_ours & ~rx_hold;
 
   // r_fit: the last DW is inside too, so a request never wraps past the top
   assign r_len         = tlp_length_dw(r_dw0);
@@ -587,7 +591,10 @@ module host_mem
 
   // ---- Read port and JTAG window ---------------------------------------------
   // Read port: the CplD builder first, then a CPU load, else the JTAG address.
-  // dbg_addr and dbg_arg come from the JTAG clock: two flops each. dbg_data
+  // dbg_addr and dbg_arg come from the JTAG clock: two flops each, bit by bit.
+  // That holds for a multi-bit value only while it stands still: the JTAG host
+  // sets one, then waits many clocks before it reads or sets the next, so a
+  // word caught mid-change is right again a clock later. dbg_data
   // takes the DW whenever the port is free
   logic              dbg_now;
   logic              dbg_q;

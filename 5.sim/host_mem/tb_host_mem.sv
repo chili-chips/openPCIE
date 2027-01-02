@@ -45,7 +45,7 @@
 //     MRd:   CplDs cut at 128 and 256 bytes, Byte Count, Lower Address and
 //            data by the BEs; zero length; unaligned starts; 1024 DWs;
 //            UR for 4-DW, outside and past the top; 8 in the queue, more
-//            held off
+//            held off, but not an MWr behind them
 //     Other: every other TLP on to the SOC as it came; the SOC's TLPs and
 //            the CplDs take turns, TLP by TLP, never mixed
 //     CPU:   loads and stores beside the TLPs; the registers and counters;
@@ -730,7 +730,8 @@ module tb_host_mem
     idle("directed");
     check_counters("directed");
 
-    // 4. The request queue: tx held, 12 MRds; the Rx path waits at the ninth
+    // 4. The request queue: tx held, 12 MRds; the Rx path waits at the tenth
+    //    (one in the CplD builder, 8 queued)
     tx_hold = 1'b1;
     for (int i = 0; i < 12; i++) begin
       mem_req(1'b0, BASE + 32'h1000 * i, 48, 4'hF, 4'hF, 1'b0, 1'b0);
@@ -741,6 +742,20 @@ module tb_host_mem
     tx_hold = 1'b0;
     idle("queue");
     check_counters("queue");
+
+    //    An MWr passes a full queue: posted before non-posted (PCIe ordering)
+    tx_hold = 1'b1;
+    for (int i = 0; i < 12 && !dut.rq_full; i++) begin
+      mem_req(1'b0, BASE + 32'h1000 * i, 48, 4'hF, 4'hF, 1'b0, 1'b0);
+      repeat (100) @(negedge clk);
+    end
+    if (!dut.rq_full) fail("queue: not full after 12 MRds with tx held");
+    mem_req(1'b1, BASE + 32'h10000, 4, 4'hF, 4'hF, 1'b0, 1'b0);
+    repeat (100) @(negedge clk);
+    if (rx_n != rx_q.size()) fail("queue: an MWr held off by a full queue of MRds");
+    tx_hold = 1'b0;
+    idle("queue, MWr");
+    check_counters("queue, MWr");
 
     // 5. The CPU beside the TLPs: its loads and stores in the top 4 KB, MRds
     //    in the low half, MWrs above; then MRds read the upper half back
