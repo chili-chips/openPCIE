@@ -27,22 +27,22 @@
 #
 # 3. The following remote source files that were added to the original project:-
 #
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/cgator.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/cgator_controller.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/cgator_cpl_decoder.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/cgator_pkt_generator.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/cgator_tx_mux.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/cgator_wrapper.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/pcie_7x_0_pipe_clock.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/pcie_7x_0_support.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/pio_master.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/pio_master_checker.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/pio_master_controller.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/pio_master_pkt_generator.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/RC_switched_amd.v"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/src/cgator_cfg_rom.data"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/ip/pcie_7x_0.xci"
-#    "<repo>/2.rtl/3.Bonus--RC-switched.amd/xdc/RC-switched.amd.x1g2.AcornCLE-215P.xdc"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/cgator.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/cgator_controller.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/cgator_cpl_decoder.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/cgator_pkt_generator.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/cgator_tx_mux.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/cgator_wrapper.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/pcie_7x_0_pipe_clock.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/pcie_7x_0_support.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/pio_master.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/pio_master_checker.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/pio_master_controller.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/pio_master_pkt_generator.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/RC_switched_amd.v"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/src/cgator_cfg_rom.data"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/ip/pcie_7x_0.xci"
+#    "<repo>/2.amd-rtl-with-Vivado-build/3.Bonus--RC-switched.amd/xdc/RC-switched.amd.x1g2.AcornCLE-215P.xdc"
 #
 #*****************************************************************************************
 
@@ -155,7 +155,8 @@ if { $validate_required } {
 }
 
 # Create project
-create_project ${_xil_proj_name_} ./xbuild.Vivado-v2024.2 -part xc7a200tfbg484-3
+# -force: the project folder is in git; this recreates it in place
+create_project -force ${_xil_proj_name_} ./xbuild.Vivado-v2024.2 -part xc7a200tfbg484-3
 
 # Set the directory path for the new project
 set proj_dir [get_property directory [current_project]]
