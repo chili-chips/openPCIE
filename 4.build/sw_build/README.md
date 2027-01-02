@@ -41,6 +41,8 @@ The register map comes from `../csr_build/generated-files/` (`csr.h`, `csr_top.h
 | `make VARIANT=switched` | the same three files, but for RC-switched |
 | `make SIM=1` | short start-up delay, for co-simulation (see below; `5.sim` does this itself) |
 | `make COUNTERS=0` | waits count loops, for a CPU without `rdcycle` ([below](#timing-the-waits)) |
+| `make LINK=x4g1` | the CPU clock of that link, for the waits: `x1g1`, `x1g2` (default), `x4g1`, `x4g2` ([below](#timing-the-waits)) |
+| `make FW_OPT=-O2` | other optimisation flags (default `-Os -flto`, the board build). The result must not depend on them. `INTEROP=1` fits the 8 KB RAM only at the default: `sections.lds` stops the link at other levels |
 | `make MUL=0` | `-march=rv32i`, for a CPU without RV32M (default `MUL=1`: `rv32im`) |
 | `make PIO_BURST=1` | the self-test adds a 32-DW burst check and, RC-direct, the throughput test ([3.sw](../../3.sw/README.md#4-pio-throughput-bursts-against-1-dw-requests)); default 0, as the board's endpoint, the AMD PIO example, answers only 1-DW requests. 5.sim builds 1 |
 | `make INTEROP=1 PIO_BURST=1` | after the self-test, the interoperability test with an endpoint's DMA, for an RC with the host memory ([3.sw](../../3.sw/README.md#5-interoperability-test-with-an-endpoints-dma)); RC-direct only |
@@ -49,6 +51,8 @@ The register map comes from `../csr_build/generated-files/` (`csr.h`, `csr_top.h
 | `make OUT=<dir>` | write the three files to `<dir>` instead of this folder |
 | `make info` | print the resolved configuration |
 | `make clean` | remove the three generated files |
+
+A step that fails deletes its output, so a failed build leaves no empty `firmware.hex`.
 
 **Every `make` rebuilds from scratch** (about a second). **No `make clean` needed, ever.** Why: both variants write the same output names, and `VARIANT` and `SIM` leave no trace in the sources, so a date-based make would keep the **previous** image. File dates on a network share, or copied off one, can also be in the future.
 

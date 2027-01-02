@@ -143,9 +143,10 @@ RM_OUT  = rm -f $(OUT)/firmware.elf $(OUT)/firmware.bin $(OUT)/firmware.hex
 # rv32im (MUL=1) or rv32i, plus the counters (COUNTERS=1); no C extension.
 # -ffreestanding -nostdlib: no libc, no crt0; start.S provides the entry point.
 ARCH    = -march=rv32i$(MUL_ARCH)$(CNT_ARCH) -mabi=ilp32
-# FW_OPT: the optimisation flags; default -Os -flto (since 2026-11-26: 53% less
-# code than none), as the tracked board build. For QA, e.g. 5.sim: make run
-# FW_OPT=-O0 or FW_OPT=-O2. The result must not depend on it
+# FW_OPT: the optimisation flags; default -Os -flto (53% less code than
+# none), as the tracked board build. For QA, e.g. 5.sim: make run FW_OPT=-O0
+# or FW_OPT=-O2. The result must not depend on it. INTEROP=1 fits the 8 KB
+# RAM only at the default; at other levels sections.lds stops the link
 FW_OPT ?= -Os -flto
 # -fno-tree-loop-distribute-patterns: no memset/memcpy calls made out of
 # loops at -O2 and up; there is no libc to link them from
@@ -176,41 +177,51 @@ DEPS = $(SRCS) $(COMMON_DIR)/pcie.h $(COMMON_DIR)/interop.h $(COMMON_DIR)/sectio
 
 .PHONY: all clean info help FORCE
 .DEFAULT_GOAL := all
+# a step that fails leaves no output behind, so no empty firmware.hex is tracked
+.DELETE_ON_ERROR:
 
 all: $(OUT)/firmware.hex
 
 help:
 	@echo ================================================================
-	@echo  Firmware build -- opensource RC
+	@echo "Firmware build -- opensource RC"
 	@echo ================================================================
-	@echo  make                     build firmware.elf + .bin + .hex
-	@echo  make VARIANT=switched    build the RC-switched firmware
-	@echo  make SIM=1               short start-up delay, for co-simulation
-	@echo  make MUL=0               RV32I only: no multiply or divide (default MUL=1, rv32im)
-	@echo  make PIO_BURST=1         self-test with a 32-DW burst (default PIO_BURST=0, the AMD PIO endpoint)
-	@echo  make INTEROP=1           the test with openCologne-PCIE and its DMA, with PIO_BURST=1
-	@echo  make LIVE=1              with INTEROP=1: the live demo in place of the test
-	@echo  make info                print the resolved configuration
-	@echo  make clean               remove the three generated files
+	@echo "make                     build firmware.elf + .bin + .hex"
+	@echo "make VARIANT=switched    build the RC-switched firmware"
+	@echo "make SIM=1               short start-up delay, for co-simulation"
+	@echo "make MUL=0               RV32I only: no multiply or divide (default MUL=1, rv32im)"
+	@echo "make PIO_BURST=1         self-test with a 32-DW burst (default PIO_BURST=0, the AMD PIO endpoint)"
+	@echo "make COUNTERS=0          waits count loops: a CPU without rdcycle (default COUNTERS=1)"
+	@echo "make LINK=x4g1           the CPU clock of that link: x1g1, x1g2 (default), x4g1, x4g2"
+	@echo "make INTEROP=1           the test with openCologne-PCIE and its DMA, with PIO_BURST=1"
+	@echo "make LIVE=1              with INTEROP=1: the live demo in place of the test"
+	@echo "make FW_OPT=-O2          other optimisation flags (default -Os -flto)"
+	@echo "make OUT=dir             write the three files to dir"
+	@echo "make info                print the resolved configuration"
+	@echo "make clean               remove the three generated files"
 	@echo ================================================================
 
 info:
-	@echo VARIANT : $(VARIANT)
-	@echo SIM     : $(SIM)
-	@echo MUL     : $(MUL)
-	@echo PIO_BURST: $(PIO_BURST)
-	@echo ARCH    : $(ARCH)
-	@echo OUT     : $(OUT)
-	@echo SW_DIR  : $(SW_DIR)
-	@echo CC      : $(CC)
-	@echo OBJCOPY : $(OBJCOPY)
-	@echo PYTHON  : $(PYTHON)
-	@echo SOURCES : $(SRCS)
+	@echo "VARIANT  : $(VARIANT)"
+	@echo "SIM      : $(SIM)"
+	@echo "COUNTERS : $(COUNTERS)"
+	@echo "LINK     : $(LINK), CPU $(CPU_KHZ) kHz"
+	@echo "MUL      : $(MUL)"
+	@echo "PIO_BURST: $(PIO_BURST)"
+	@echo "INTEROP  : $(INTEROP)$(if $(filter 1,$(LIVE)), LIVE=1)"
+	@echo "FW_OPT   : $(FW_OPT)"
+	@echo "ARCH     : $(ARCH)"
+	@echo "OUT      : $(OUT)"
+	@echo "SW_DIR   : $(SW_DIR)"
+	@echo "CC       : $(CC)"
+	@echo "OBJCOPY  : $(OBJCOPY)"
+	@echo "PYTHON   : $(PYTHON)"
+	@echo "SOURCES  : $(SRCS)"
 
 # ---- 1) link ----------------------------------------------------------------
 $(OUT)/firmware.elf: $(DEPS)
 	@echo ================================================================
-	@echo  Compile and link into firmware.elf   [$(VARIANT), SIM=$(SIM), MUL=$(MUL), PIO_BURST=$(PIO_BURST)]
+	@echo  Compile and link into firmware.elf   [$(VARIANT), SIM=$(SIM), MUL=$(MUL), PIO_BURST=$(PIO_BURST), INTEROP=$(INTEROP)]
 	@echo ================================================================
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRCS)
