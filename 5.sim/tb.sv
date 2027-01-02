@@ -381,13 +381,15 @@ module tb;
   // actually moved across the link, so the summary can show the data rather
   // than just the verdict. They watch the SOC's TLP streams, not its CSR:
   //   mem_wr_payload  the dword of the last 1-DW Memory Write TLP
-  //   mem_rd_payload  the dword of the last 1-DW CplD, frozen when the
-  //                   marker lands: the memory read-back
+  //   mem_rd_payload  the dword of the last CplD to a 1-DW Memory Read,
+  //                   frozen when the marker lands: the memory read-back
+  //                   (config reads, such as the BAR2 probe, do not count)
   //   burst_wr_dw     payload DWORDs of Memory Writes longer than 1 DW
   //   burst_rd_dw     payload DWORDs of CplDs longer than 1 DW
   logic [31:0] mem_wr_payload;
   logic [31:0] mem_rd_payload;
   logic [31:0] rx_data_last;
+  bit          mrd1_sent;  // the last request out was a 1-DW Memory Read
   logic        mem_wr_seen;
   integer      burst_wr_dw;
   integer      burst_rd_dw;
@@ -426,6 +428,9 @@ module tb;
         tx_dw0       = dut.s_axis_tx.tdata[31:0];
         tlp_tx_count = tlp_tx_count + 1;
         tx_beat_n    = 0;
+        // Fmt/Type 0x00: a 3-DW Memory Read; the firmware waits for its
+        // Completion before the next request
+        mrd1_sent    = (tx_dw0[31:24] == 8'h00) && (tx_dw0[9:0] == 10'd1);
         // Fmt/Type 0x40: a 3-DW Memory Write
         if (tx_dw0[31:24] == 8'h40 && tx_dw0[9:0] > 10'd1) begin
           burst_wr_dw = burst_wr_dw + tx_dw0[9:0];
@@ -528,7 +533,7 @@ module tb;
           burst_rd_dw = burst_rd_dw + rx_dw0[9:0];
         end
       end
-      if (rx_beat1 && rx_dw0[31:24] == 8'h4A && rx_dw0[9:0] == 10'd1) begin
+      if (rx_beat1 && rx_dw0[31:24] == 8'h4A && rx_dw0[9:0] == 10'd1 && mrd1_sent) begin
         rx_data_last = dut.m_axis_rx.tdata[63:32];
       end
       rx_beat1 = rx_sop & ~dut.m_axis_rx.tlast;
