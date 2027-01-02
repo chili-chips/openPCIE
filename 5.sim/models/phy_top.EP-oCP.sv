@@ -64,7 +64,7 @@ module phy_top
 );
 
   if (PCIE_LANES != 1) begin : g_x1_only
-    $error("EP=ocp is x1: openCologne-PCIE is a one-lane endpoint");
+    $fatal(1, "EP=ocp is x1: openCologne-PCIE is a one-lane endpoint");
   end
 
   assign pci_exp_txp = '0;
@@ -103,7 +103,10 @@ module phy_top
 
   always @(pipe_mac.tx_ctrl.rate) begin
     rate_sel = (pipe_mac.tx_ctrl.rate === 1'b1);
-    if (rate_sel) $error("%t  OCP    the hard macro changes the rate to 5 GT/s: our EP is Gen1 only", $realtime);
+    if (rate_sel) begin
+      tb.model_errs++;
+      $error("%t  OCP    the hard macro changes the rate to 5 GT/s: our EP is Gen1 only", $realtime);
+    end
   end
 
   //------------------------------------------------------------------
@@ -171,6 +174,7 @@ module phy_top
   //------------------------------------------------------------------
   localparam int START = 16;   // symbols in a FIFO before its reader starts
   localparam int LIMIT = 64;   // more: the writer runs faster than the reader
+  // every slip, and a rate change, counts in tb.model_errs: the run fails (tb.sv)
 
   vh_sym_t dn_q[$], up_q[$];   // hard macro -> our EP, our EP -> hard macro
   bit      dn_run, up_run;
@@ -195,6 +199,7 @@ module phy_top
     if (pipe_rst_n === 1'b1) begin
       for (int s = 0; s < 2; s++) dn_q.push_back(hm_tx[s].sym);
       if (dn_q.size() > LIMIT) begin
+        tb.model_errs++;
         if (dn_over++ < 4) $error("%t  OCP    FIFO to our EP overflows", $realtime);
         void'(dn_q.pop_front());
         void'(dn_q.pop_front());
@@ -203,8 +208,10 @@ module phy_top
 
     if (!up_run && up_q.size() >= START) up_run = 1'b1;
     for (int s = 0; s < 2; s++) begin
-      if (up_run && up_q.size() == 0 && up_under++ < 4)
-        $error("%t  OCP    FIFO to the hard macro runs empty", $realtime);
+      if (up_run && up_q.size() == 0) begin
+        tb.model_errs++;
+        if (up_under++ < 4) $error("%t  OCP    FIFO to the hard macro runs empty", $realtime);
+      end
       hm_rx[s] <= (up_run && up_q.size() != 0) ? up_q.pop_front() : vh_sym_t'(NOSIG_SYM);
     end
   end
@@ -214,6 +221,7 @@ module phy_top
     if (rst125_n === 1'b1) begin
       for (int s = 0; s < 8; s++) up_q.push_back(vh_sym_t'(ocp_rx[10*s +: 9]));
       if (up_q.size() > LIMIT) begin
+        tb.model_errs++;
         if (up_over++ < 4) $error("%t  OCP    FIFO to the hard macro overflows", $realtime);
         repeat (8) void'(up_q.pop_front());
       end
@@ -221,8 +229,10 @@ module phy_top
 
     if (!dn_run && dn_q.size() >= START) dn_run = 1'b1;
     for (int s = 0; s < 8; s++) begin
-      if (dn_run && dn_q.size() == 0 && dn_under++ < 4)
-        $error("%t  OCP    FIFO to our EP runs empty", $realtime);
+      if (dn_run && dn_q.size() == 0) begin
+        tb.model_errs++;
+        if (dn_under++ < 4) $error("%t  OCP    FIFO to our EP runs empty", $realtime);
+      end
       ocp_tx[9*s +: 9] <= (dn_run && dn_q.size() != 0) ? dn_q.pop_front() : NOSIG_SYM;
     end
   end

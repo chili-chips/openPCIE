@@ -24,7 +24,7 @@ run() {  # name, make variables
     local n=$1 t0=$SECONDS r ok=0
     shift
     make run "$@" > $LOG/$n.log 2>&1 && ok=1
-    r=$(grep -a -m1 'FIRMWARE RESULT\|RC MODEL RESULT\|time limit\|^Fatal:' $LOG/$n.log | sed 's/^.*===> *//')
+    r=$(grep -a -m1 'MODEL ERRORS\|FIRMWARE RESULT\|RC MODEL RESULT\|time limit\|^Fatal:' $LOG/$n.log | sed 's/^.*===> *//')
     case "$r" in *"PASS"*) ;; *) ok=0 ;; esac
     [ $ok = 1 ] || fails=$((fails + 1))
     printf '%-14s %4d s  %-4s %-34s %s\n' "$n" $((SECONDS - t0)) "$([ $ok = 1 ] && echo PASS || echo FAIL)" "$*" "${r:-no result, see $LOG/$n.log}"

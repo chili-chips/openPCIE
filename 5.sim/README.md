@@ -137,7 +137,7 @@ The endpoint side of _pcievhost_ is a parameter, `EndPoint = 1`, set where `mode
 **What it does not**
 
 * **No device behaviour behind the BARs.** A write is stored and a read returns it: no DMA, no interrupts, no application logic.
-* **Little error injection.** `make SIM_FAULT=crs|nocpl|late|linkdown` covers CRS, a lost Completion, a late endpoint and a link drop ([Fault tests](#fault-tests-the-firmwares-error-paths)). Malformed TLPs, Nak and replay take an edit of the model.
+* **Little error injection.** `make SIM_FAULT=crs|nocpl|late|linkdown|bme` covers CRS, a lost Completion, a late endpoint, a link drop and the hard macro's own UR ([Fault tests](#fault-tests-the-firmwares-error-paths)). Malformed TLPs, Nak and replay take an edit of the model.
 * **x1 upstream, x4 here.** Upstream's `pcieVHostPipex1` is x1 with a 16-bit PIPE; our `pcieVHostPipexN` runs the same model at x4 (`make SIM_LANES=4`), Gen1 and Gen2.
 * **The endpoint LTSSM paths were the least exercised.** Three turned out wrong once real silicon drove them. The fixes are in `ltssm.c` (openPCIE_BFM `3.sw/ltssm`), the original beside it as `ltssm.c.orig`.
 
@@ -326,7 +326,7 @@ Make options (`make help` lists them too):
 | `SIM_LANE_REV` | `ep` (default), `none`, `rc`, `both` | the port that may reverse its lanes in Configuration; `rc` and `both` need `RC=model` (the hard macro does not reverse: a reversed link forms only with an endpoint that does) |
 | `SIM_RC_GEN` | `SIM_GEN` (default), `1`, `2` | with `RC=model`: the rates the RC advertises; `SIM_RC_GEN=1 SIM_GEN=2` is a Gen1 RC and a Gen2 endpoint |
 | `SIM_SPEED_TEST` | `0` (default), `1` | with `SIM_GEN=2`: the endpoint then changes the link to Gen1 and back to Gen2 (a Gen1 RC keeps it at Gen1) |
-| `SIM_FAULT` | `none` (default), `crs`, `nocpl`, `late`, `linkdown` | the endpoint misbehaves, for the firmware's error paths ([fault tests](#fault-tests-the-firmwares-error-paths)) |
+| `SIM_FAULT` | `none` (default), `crs`, `nocpl`, `late`, `linkdown`, `bme` | the endpoint misbehaves, for the firmware's error paths ([fault tests](#fault-tests-the-firmwares-error-paths)) |
 | `PLUSARGS` | none (default) | run-time options, no rebuild: `BUS_TRACE_N=<n>` (the SOC's first bus accesses, default 60; with `USRSIMOPTS="--define CPU_TRACE"`), `PIPE_DUMP_FROM=<ps>` (with `USRSIMOPTS="--define PIPE_RAW_DUMP"`) |
 | `CPU` | `rtl` (default), `vproc`, `iss` | the SOC CPU on node 0: RTL, the firmware compiled for the host, or the rv32 ISS ([the three CPU options](#the-three-cpu-options)) |
 | `COUNTERS` | `1` (default), `0` | the CPU's cycle counter, and the firmware's waits time themselves with it (`rdcycle`); `0`: neither, the waits count loops ([firmware](../4.build/sw_build/README.md#timing-the-waits)) |
@@ -369,9 +369,9 @@ bash soc/run-soc.sh all           # the SOC alone, below
 bash host_mem/run-host-mem.sh     # the host memory alone, below
 ```
 
-**Regression**, before a push: `bash run-regression.sh`, 39 checks, about 15 minutes (`JOBS=1`: 37). It runs `JOBS` at a time (`-j N`; default half the cores, at most one per 3 GB of free memory; a run peaks at 1.5 GB, all eight at 10 GB), each in its own `obj/regression/<name>/` (`make RUN_DIR=`), the longest first. `JOBS=1` runs them one by one, here. The sanity runs, and:
+**Regression**, before a push: `bash run-regression.sh`, 40 checks, about 15 minutes (`JOBS=1`: 38). It runs `JOBS` at a time (`-j N`; default half the cores, at most one per 3 GB of free memory; a run peaks at 1.5 GB, all eight at 10 GB), each in its own `obj/regression/<name>/` (`make RUN_DIR=`), the longest first. `JOBS=1` runs them one by one, here. The sanity runs, and:
 
-- Hard macro: Gen1, the speed-change test, x4 at Gen1 and Gen2, `VARIANT=switched`, `PIO_BURST=0` (the board's firmware), `CPU=iss`, `CORE=picorv32`, and the endpoint's faults (`SIM_FAULT=crs`, `late`, `nocpl`).
+- Hard macro: Gen1, the speed-change test, x4 at Gen1 and Gen2, `VARIANT=switched`, `PIO_BURST=0` (the board's firmware), `CPU=iss`, `CORE=picorv32`, and the endpoint's faults (`SIM_FAULT=crs`, `late`, `nocpl`, `bme`).
 - RC model: Gen1, the speed-change test, x4, serial, both PIPE PHYs (`PHY=core`, `PHY=hm`), the literal lab RC (`A7RC=1`), 1000 mixed requests (`MIX=1000`), the same three faults, and `PHY=core` in Verilator and Icarus.
 - `make regress RC=model SEEDS=100`, `make mutants`, and eduBOS5's RV32M and halt benches ([`run-muldiv.sh`](../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-muldiv.sh), [`run-halt.sh`](../2.rtl/0.common.opensource/src/CPU.eduBOS5/sim/run-halt.sh)), and the host-memory bench.
 
@@ -392,7 +392,7 @@ bash host_mem/run-host-mem.sh     # the host memory alone, below
 | fill | MWrs of 1 to 128 DWs over the whole memory |
 | mixed | random MWrs and MRds, every BE, CplDs cut at 128 then 256 bytes: Byte Count, Lower Address, data |
 | corners | partial and zero-length BEs, unaligned starts, 1024-DW reads, the top of the memory; 4-DW headers, outside and past the top (UR; the MWr dropped and counted), a poisoned MWr; other TLPs on to the SOC as they came |
-| full | the request queue full while Tx is held |
+| full | the request queue full while Tx is held; an MWr behind the full queue still goes in (posted passes non-posted) |
 | CPU | the CPU's loads and stores beside the TLPs and the SOC's, then the upper half read back. In every phase the SOC's TLPs and the CplDs take turns, each TLP whole |
 | JTAG | the window: dbg_addr to dbg_data, dbg_arg to its register |
 
@@ -1224,7 +1224,7 @@ openCologne-PCIE runs this model as the only host of its co-simulation: [openPCI
 make run SIM_FAULT=crs RUN_US=2000   # also with RC=model; RUN_US=3000 for nocpl
 ```
 
-`SIM_FAULT` makes the endpoint ([`VUserMain1.cpp`](usercode/VUserMain1.cpp)) misbehave. `crs` and `nocpl` switch its own config space off (`CONFIG_DISABLE_MEM`) for those requests and answer them in user code: no pcieVHost library change. `crs`, `nocpl` and `linkdown` need `VARIANT=direct` (with `switched`, the switch model answers the requests they act on; the Makefile stops); `late` runs with both. Hard macro and firmware, and the RC model:
+`SIM_FAULT` makes the endpoint ([`VUserMain1.cpp`](usercode/VUserMain1.cpp)) misbehave. `crs` and `nocpl` switch its own config space off (`CONFIG_DISABLE_MEM`) for those requests and answer them in user code: no pcieVHost library change. `crs`, `nocpl`, `linkdown` and `bme` need `VARIANT=direct` (with `switched`, the switch model answers the requests they act on; the Makefile stops); `late` runs with both. Hard macro and firmware, and the RC model:
 
 | `SIM_FAULT` | The endpoint | Hard macro + firmware | RC model |
 |---|---|---|---|
@@ -1232,6 +1232,7 @@ make run SIM_FAULT=crs RUN_US=2000   # also with RC=model; RUN_US=3000 for nocpl
 | `nocpl` | no Completion for the request after the RC's BAR0 write | `0xBAD00002` 2.18 ms after the request | the same |
 | `late` | electrically idle for 200 µs after reset | PASS at 575 µs: the SOC leaves reset at DL_Active | PASS: the first request 80.958 µs after its L0 |
 | `linkdown` | electrically idle for good at the RC's BAR0 write | no result: the link drop resets the SOC | not modelled, so the Makefile refuses it: the model would retrain forever |
+| `bme` | after the RC's BAR0 write, a MemRd to the RC, whose Bus Master Enable is clear | the hard macro answers UR itself (`TRNTCFGREQ`, granted by `trn_tx_throttle`); PASS. The run fails without the UR | not for the model: the Makefile refuses it |
 
 What they showed, and the firmware fixes ([`3.sw/common/pcie.h`](../3.sw/common/pcie.h)):
 
@@ -1305,12 +1306,12 @@ The RC model's Artix-7 RC profile is calibrated from these numbers (one run each
 
 ### Our openCologne-PCIE endpoint behind the hard macro
 
-`make run EP=ocp` (with `RC=hm`, x1, `SIM=xsim`) puts the [openCologne-PCIE](https://github.com/chili-chips/openCologne-PCIE) endpoint RTL behind the `PCIE_2_1` hard macro, in place of the pcieVHost endpoint: its `pcie_top` (MAC, DLL, TL, SOC with its firmware), compiled from `OCP_DIR` (default `/mnt/nfs/0.Git-Repo/opencologne-pcie`) into an XSIM library of its own, `ocp`, as both projects name modules alike.
+`make run EP=ocp` (with `RC=hm`, x1, `SIM=xsim`) puts the [openCologne-PCIE](https://github.com/chili-chips/openCologne-PCIE) endpoint RTL behind the `PCIE_2_1` hard macro, in place of the pcieVHost endpoint: its `pcie_top` (MAC, DLL, TL, SOC with its firmware), compiled from `OCP_DIR` (default: a checkout beside this one, `../opencologne-pcie`) into an XSIM library of its own, `ocp`, as both projects name modules alike.
 
     PCIE_2_1 <-16-bit PIPE-> pipe_phy_core <-> gearbox <-> pipe_phy_core <-64-bit PIPE-> openCologne-PCIE pcie_top
       (125 MHz, 2 symbols)                    (models/phy_top.EP-oCP.sv)       (models/ocp_ep.sv, 31.25 MHz, 8 symbols)
 
-The gearbox carries the symbols between the two clocks, one queue each way, and reports a queue that runs empty or overfull. The run prints both LTSSMs, the endpoint's `dll_up` and `fw_pass`, and at the end its link counters.
+The gearbox carries the symbols between the two clocks, one queue each way. A queue that runs empty or overfull, or a change to 5 GT/s, is a model error: DLL replay could hide the lost symbols, so the run prints `MODEL ERRORS` and fails. The run prints both LTSSMs, the endpoint's `dll_up` and `fw_pass`, and at the end its link counters.
 
 First run, 2026-12-06 (SIM_GEN=2, the RTL CPU): `FIRMWARE RESULT 0x0000face (PASS)`. Both sides in L0 at 76 us, once, no Recovery; the hard macro offered Gen2 and stayed at 2.5 GT/s. Enumeration, BAR0 and BAR2 reads and writes, single and 32-DW bursts: all 223 firmware TLPs completed. The endpoint's link counters all 0 (no code or disparity errors, bad TLPs or DLLPs, Naks, replays), no assertion from either side, the gearbox never empty or full.
 

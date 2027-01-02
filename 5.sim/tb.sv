@@ -392,6 +392,10 @@ module tb;
   integer      burst_wr_dw;
   integer      burst_rd_dw;
 
+  // errors a model counts as it goes (models/phy_top.EP-oCP.sv: a FIFO slip
+  // or a rate change), which DLL replay could hide: any fails the run
+  int          model_errs = 0;
+
   initial begin
     result_marker  = 32'hffff_ffff;
     tlp_tx_count   = 0;
@@ -596,6 +600,10 @@ module tb;
     end
     if (perf_seen) report_perf();
 
+    if (model_errs != 0) begin
+      $display("  MODEL ERRORS ............ %0d (the Error lines above)", model_errs);
+    end
+
     case (result_marker)
       32'h0000_face: $display("  FIRMWARE RESULT ......... PASS (0x%08h)", result_marker);
       32'h0000_dead: $display("  FIRMWARE RESULT ......... FAIL (0x%08h)", result_marker);
@@ -611,6 +619,9 @@ module tb;
     // the result sets the exit status
     if (result_marker !== 32'h0000_face) begin
       $fatal(1, "firmware result 0x%08h, not PASS (0x0000face)", result_marker);
+    end
+    if (model_errs != 0) begin
+      $fatal(1, "%0d model errors (MODEL ERRORS above)", model_errs);
     end
     if (perf_fail) begin
       $fatal(1, "PIO throughput below its check (PERF CHECK above)");
