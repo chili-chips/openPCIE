@@ -50,6 +50,8 @@ interface trn_if #(
   logic tsof, teof, tsrc_rdy, tsrc_dsc, terrfwd, tstr, tecrc_gen;
   logic              tdst_rdy;
   logic [       5:0] tbuf_av;
+  logic              tcfg_req;  // core -> user: the core has a TLP of its own to send
+  logic              tcfg_gnt;  // user -> core: send it, the next TLP slot is the core's
 
   // RX: core -> user
   logic [DATA_W-1:0] rd;
@@ -62,14 +64,14 @@ interface trn_if #(
   logic       link_up;  // data link up (TRNLNKUP), user_clk
 
   modport user(
-      output td, trem, tsof, teof, tsrc_rdy, tsrc_dsc, terrfwd, tstr, tecrc_gen, rdst_rdy,
-      input  tdst_rdy, tbuf_av, rd, rrem, rsof, reof, rsrc_rdy, rsrc_dsc, rerrfwd, recrc_err,
-             rbar_hit, link_up
+      output td, trem, tsof, teof, tsrc_rdy, tsrc_dsc, terrfwd, tstr, tecrc_gen, tcfg_gnt, rdst_rdy,
+      input  tdst_rdy, tbuf_av, tcfg_req, rd, rrem, rsof, reof, rsrc_rdy, rsrc_dsc, rerrfwd,
+             recrc_err, rbar_hit, link_up
   );
   modport core(
-      input td, trem, tsof, teof, tsrc_rdy, tsrc_dsc, terrfwd, tstr, tecrc_gen, rdst_rdy,
-      output tdst_rdy, tbuf_av, rd, rrem, rsof, reof, rsrc_rdy, rsrc_dsc, rerrfwd, recrc_err,
-             rbar_hit, link_up
+      input td, trem, tsof, teof, tsrc_rdy, tsrc_dsc, terrfwd, tstr, tecrc_gen, tcfg_gnt, rdst_rdy,
+      output tdst_rdy, tbuf_av, tcfg_req, rd, rrem, rsof, reof, rsrc_rdy, rsrc_dsc, rerrfwd,
+             recrc_err, rbar_hit, link_up
   );
 endinterface
 // -----------------------------------------------------------------------------

@@ -84,6 +84,18 @@ module trn_tx_throttle
 
   logic       tready_thrtl_mux;
 
+  // the core's own TLPs (TRNTCFGREQ): 2 clocks from the grant to the core's throttle
+  localparam logic [1:0] TCFG_LATENCY_TIME = 2'd2;
+
+  logic       tcfg_req_thrtl;
+  logic [1:0] tcfg_req_cnt;
+  logic       tcfg_req_d;
+  logic       tdst_rdy_d;
+  logic       tcfg_req_trig;
+  logic       tcfg_req_exit;
+  logic       tcfg_gnt_pending;
+  logic       gap_trig_tcfg;
+
   localparam logic [2:0] LINKSTATE_L0           = 3'b000;
   localparam logic [2:0] LINKSTATE_PPM_L1_TRANS = 3'b101;
 
@@ -145,7 +157,9 @@ module trn_tx_throttle
 
   assign gap_trig_decr = (trn.tbuf_av == (TBUF_AV_GAP)) & (tbuf_av_d == (TBUF_AV_GAP + 1));
 
-  assign tbuf_av_gap_trig = gap_trig_tlast | gap_trig_decr;
+  assign gap_trig_tcfg = tcfg_req_thrtl & tcfg_req_exit;
+
+  assign tbuf_av_gap_trig = gap_trig_tlast | gap_trig_decr | gap_trig_tcfg;
   assign tbuf_av_gap_exit = (tbuf_gap_cnt == 0);
 
   always_ff @(posedge user_clk or negedge core_rst_n) begin
@@ -172,6 +186,51 @@ module trn_tx_throttle
       end
 
       tbuf_av_d <= trn.tbuf_av;
+    end
+  end
+
+  // The core's own TLPs (TRNTCFGREQ: a UR or CA Completion, a Message), with
+  // AMD's throttle and the user grant always on (UG477: never hold it off, the
+  // requester would time out). The user side stops at a TLP boundary first:
+  // trn_tx cannot hold a beat the core refuses. One grant per request; the
+  // throttle ends once the core has dropped TRNTDSTRDY and raised it again.
+  assign tcfg_req_trig = trn.tcfg_req;
+  assign tcfg_req_exit = (tcfg_req_cnt == 2'd0) & ~tdst_rdy_d & trn.tdst_rdy;
+
+  always_ff @(posedge user_clk or negedge core_rst_n) begin
+    if (!core_rst_n) begin
+      tcfg_req_thrtl   <= 1'b0;
+      tcfg_req_d       <= 1'b0;
+      tdst_rdy_d       <= 1'b1;
+      tcfg_req_cnt     <= 2'd0;
+      tcfg_gnt_pending <= 1'b0;
+    end
+    else begin
+      if (tcfg_req_trig) begin
+        tcfg_req_thrtl <= 1'b1;
+      end
+      else if (tcfg_req_exit) begin
+        tcfg_req_thrtl <= 1'b0;
+      end
+
+      // give the core TCFG_LATENCY_TIME to throttle, from each new request
+      if ((trn.tcfg_req && !tcfg_req_d) || tcfg_gnt_pending) begin
+        tcfg_req_cnt <= TCFG_LATENCY_TIME;
+      end
+      else if (tcfg_req_cnt > 2'd0) begin
+        tcfg_req_cnt <= tcfg_req_cnt - 2'd1;
+      end
+
+      // one grant per request
+      if (trn.tcfg_req && !tcfg_req_d) begin
+        tcfg_gnt_pending <= 1'b1;
+      end
+      else if (trn.tcfg_gnt) begin
+        tcfg_gnt_pending <= 1'b0;
+      end
+
+      tcfg_req_d <= trn.tcfg_req;
+      tdst_rdy_d <= trn.tdst_rdy;
     end
   end
 
@@ -209,16 +268,30 @@ module trn_tx_throttle
     end
   end
 
-  assign axi_in_pkt     = s_axis_tx.tvalid | reg_axi_in_pkt;
+  assign axi_in_pkt = s_axis_tx.tvalid | reg_axi_in_pkt;
   assign axi_pkt_ending = s_axis_tx.tvalid & s_axis_tx.tlast;
-  assign axi_throttled  = ~tready_thrtl;
-  assign axi_thrtl_ok   = ~axi_in_pkt | axi_pkt_ending | axi_throttled;
+  assign axi_throttled = ~tready_thrtl;
+  assign axi_thrtl_ok = ~axi_in_pkt | axi_pkt_ending | axi_throttled;
 
-  assign pre_throttle   = tbuf_av_min_trig | tbuf_av_gap_trig | lnk_up_trig | ppm_l1_trig;
+  // pre_throttle stops the user at once where it may, reg_throttle holds it,
+  // exit_crit ends it
+  assign pre_throttle   = tbuf_av_min_trig
+                        | tbuf_av_gap_trig
+                        | lnk_up_trig
+                        | tcfg_req_trig
+                        | ppm_l1_trig;
 
-  assign reg_throttle   = tbuf_av_min_thrtl | tbuf_av_gap_thrtl | lnk_up_thrtl | ppm_l1_thrtl;
+  assign reg_throttle   = tbuf_av_min_thrtl
+                        | tbuf_av_gap_thrtl
+                        | lnk_up_thrtl
+                        | tcfg_req_thrtl
+                        | ppm_l1_thrtl;
 
-  assign exit_crit      = ~tbuf_av_min_thrtl & ~tbuf_av_gap_thrtl & ~lnk_up_thrtl & ~ppm_l1_thrtl;
+  assign exit_crit      = ~tbuf_av_min_thrtl
+                        & ~tbuf_av_gap_thrtl
+                        & ~lnk_up_thrtl
+                        & ~tcfg_req_thrtl
+                        & ~ppm_l1_thrtl;
 
   always_comb begin
     unique case (cur_state)
@@ -226,10 +299,12 @@ module trn_tx_throttle
         if (reg_throttle && axi_thrtl_ok) begin
           tready_thrtl_mux = 1'b0;
           next_state       = THROTTLE;
+          trn.tcfg_gnt     = tcfg_req_thrtl;
         end
         else begin
           tready_thrtl_mux = ~(axi_thrtl_ok & pre_throttle);
           next_state       = IDLE;
+          trn.tcfg_gnt     = 1'b0;
         end
       end
 
@@ -242,11 +317,12 @@ module trn_tx_throttle
           tready_thrtl_mux = 1'b0;
           next_state       = THROTTLE;
         end
-
+        trn.tcfg_gnt = tcfg_req_thrtl & tcfg_gnt_pending;
       end
       default: begin
         tready_thrtl_mux = 1'b0;
         next_state       = IDLE;
+        trn.tcfg_gnt     = 1'b0;
       end
     endcase
   end

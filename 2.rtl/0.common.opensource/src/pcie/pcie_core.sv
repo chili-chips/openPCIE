@@ -133,6 +133,8 @@ module pcie_core
     end
   endgenerate
 
+  // synchronous on phy_rdy_n, a pipe_clk flop (phy_top), as AMD's PIPE
+  // registers: the stages start with the PHY, not with the reset tree
   always_ff @(posedge pipe_clk) begin
     if (phy_rdy_n) begin
       tx_ctrl_q     <= PIPE_TX_CTRL_RST;
@@ -840,7 +842,7 @@ module pcie_core
       .TRNTERRFWD (trn.terrfwd),
       .TRNTECRCGEN (trn.tecrc_gen),
       .TRNTSTR (trn.tstr),
-      .TRNTCFGGNT (1'b0),  // never grant: no internally generated TLPs
+      .TRNTCFGGNT (trn.tcfg_gnt),  // trn_tx_throttle: the core's own TLPs, between user TLPs
       .TRNRDSTRDY (trn.rdst_rdy),
       .TRNRNPREQ (1'b1),
       .TRNRFCPRET (1'b1),
@@ -1006,7 +1008,7 @@ module pcie_core
       .TRNTDSTRDY ({NC_trn_tdst_rdy, trn_tdst_rdy}),
       .TRNTERRDROP (  /*LINT:OK*/),
       .TRNTBUFAV (tx_buf_avail),
-      .TRNTCFGREQ (  /*LINT:OK*/),  // TRNTCFGGNT is never granted
+      .TRNTCFGREQ (trn.tcfg_req),
       .TRNRD ({NC_trn_rd, trn_rd}),
       .TRNRREM ({NC_trn_rrem, trn_rrem}),
       .TRNRSOF (trn.rsof),

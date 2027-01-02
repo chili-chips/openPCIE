@@ -99,8 +99,11 @@ module pio_master
   #(
     parameter           TCQ = 1,
 
-    // BAR A settings
+    // AMD's example ID, not the Root Port's own (bus 0): Completions route back
+    // all the same, as no bus 0xFA sits below this Root Port. Board-tested, kept
     parameter [15:0]    REQUESTER_ID = 16'hFACE,
+
+    // BAR A settings
     parameter           BAR_A_ENABLED = 1,
     parameter           BAR_A_64BIT = 1,
     parameter           BAR_A_IO = 0,
@@ -188,8 +191,8 @@ module pio_master
   wire          rx_good;
   wire          rx_bad;
 
-  // Static output
-  assign        tx_cfg_gnt = 1'b0;
+  // The core's own TLPs (e.g. a UR Completion) always granted (UG477: never hold it off)
+  assign        tx_cfg_gnt = 1'b1;
 
   //
   // PIO Master Controller - controls the read/write/verify process

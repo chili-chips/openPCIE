@@ -80,8 +80,19 @@ extern "C" {
 //   nocpl    no Completion for the request after the RC's BAR0 write
 //   late     the endpoint leaves electrical idle FAULT_LATE_TICKS after reset
 //   linkdown the endpoint goes electrically idle for good at the RC's BAR0 write
+//   bme      at the RC's BAR0 write, the endpoint reads the RC's memory. The
+//            Root Port's Bus Master Enable is clear, so the hard macro must
+//            answer with a UR Completion of its own (TRNTCFGREQ/GNT): make run
+//            checks for the "UR Completion" line
 #define FAULT_CRS_COUNT       3
 #define FAULT_LATE_TICKS      50000   // 200 us at Gen1: after the firmware's first request
+#define FAULT_BME_ADDR        0x00001000u
+#define FAULT_BME_TAG         31
+#define FAULT_BME_TO_NS       100000  // no Completion within 100 us: reported
+
+#ifdef SIM_FAULT_BME
+static int fault_bme = 0;             // 0 no read yet, 1 out, 2 answered
+#endif
 
 static pcieModelClass *ep_pcie = NULL;        // set by VUserMain1(): for the input callback
 
@@ -146,12 +157,51 @@ static bool FaultInput(pPkt_t pkt)
 }
 #endif
 
+#ifdef SIM_FAULT_BME
+//-------------------------------------------------------------
+// BmeInput()
+//
+// make SIM_FAULT=bme: the Completion of the endpoint's read. True when it
+// took the packet.
+//-------------------------------------------------------------
+
+static bool BmeInput(pPkt_t pkt)
+{
+    int type = GET_TLP_TYPE(pkt->data) & TLP_TYPE_MASK;
+
+    if (fault_bme != 1 || (type != TL_CPL && type != TL_CPLD) ||
+        (GET_CPL_TAG(pkt->data) & 0xff) != FAULT_BME_TAG)
+    {
+        return false;
+    }
+    int st = GET_CPL_STATUS(pkt->data);
+    if (type == TL_CPL && st == CPL_UNSUPPORTED)
+    {
+        VPrint("===> EP fault: UR Completion from the RC for tag %d\n", FAULT_BME_TAG);
+    }
+    else
+    {
+        VPrint("===> EP fault: %s with status %d from the RC, not UR\n",
+               type == TL_CPLD ? "CplD" : "Cpl", st);
+    }
+    fault_bme = 2;
+    DISCARD_PACKET(pkt);
+    return true;
+}
+#endif
+
 static void VUserInput_1(pPkt_t pkt, int status, void* usrptr)
 {
     int idx;
 
 #if defined(SIM_FAULT_CRS) || defined(SIM_FAULT_NOCPL)
     if (pkt->seq != DLLP_SEQ_ID && FaultInput(pkt))
+    {
+        return;
+    }
+#endif
+#ifdef SIM_FAULT_BME
+    if (pkt->seq != DLLP_SEQ_ID && BmeInput(pkt))
     {
         return;
     }
@@ -514,12 +564,35 @@ extern "C" void VUserMain1(int node)
 #endif
 #endif
 
+#ifdef SIM_FAULT_BME
+    // make SIM_FAULT=bme: at the RC's BAR0 write, one read of the RC's memory
+    const uint32_t bar0_bme = pcie->readConfigSpace(CFG_BAR_HDR_OFFSET);
+
+    while (pcie->readConfigSpace(CFG_BAR_HDR_OFFSET) == bar0_bme)
+    {
+        LinkIdle(1, node);
+        UpdateLinkStatus(pcie, lanes, node);
+    }
+    VPrint("===> EP fault: MemRd of 4 bytes at 0x%08x, tag %d\n", FAULT_BME_ADDR, FAULT_BME_TAG);
+    pcie->memRead(FAULT_BME_ADDR, 4, FAULT_BME_TAG, GetCompleterId(node) & 0xfff8, SEND);
+    fault_bme = 1;
+    const uint64_t bme_t0 = GetLinkTimeNs(node);
+#endif
+
     // Send out idles forever, following the RC into Recovery (speed changes);
     // the DMA and the MSI doorbell when the RC model's tester asks (ep_dma.h,
     // ep_msi.h)
     while (true)
     {
         LinkIdle(100, node);
+#ifdef SIM_FAULT_BME
+        if (fault_bme == 1 && GetLinkTimeNs(node) - bme_t0 > FAULT_BME_TO_NS)
+        {
+            VPrint("===> EP fault: no Completion for tag %d within %d us\n", FAULT_BME_TAG,
+                   FAULT_BME_TO_NS / 1000);
+            fault_bme = 2;
+        }
+#endif
         EpErrMsg(pcie, node);
         EpMsg(pcie, node);
         UpdateLinkStatus(pcie, lanes, node);

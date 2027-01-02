@@ -94,7 +94,7 @@ run() {  # name, make variables
     local n=$1 t0=$SECONDS r ok=0
     shift
     make run $(rundir $n) "$@" > $LOG/$n.log 2>&1 && ok=1
-    r=$(grep -a -m1 'FIRMWARE RESULT\|RC MODEL RESULT\|time limit\|^Fatal:' $LOG/$n.log | sed 's/^.*===> *//')
+    r=$(grep -a -m1 'MODEL ERRORS\|FIRMWARE RESULT\|RC MODEL RESULT\|time limit\|^Fatal:' $LOG/$n.log | sed 's/^.*===> *//')
     case "$r" in *"PASS"*) ;; *) ok=0 ;; esac
     result $n $((SECONDS - t0)) $ok "make $*" "${r:-no result}"
 }
@@ -173,6 +173,7 @@ job hm-picorv32         1 run CORE=picorv32 "$@"
 job hm-fault-crs        1 run SIM_FAULT=crs RUN_US=2000 "$@"
 job hm-fault-late       1 run SIM_FAULT=late "$@"
 job hm-fault-nocpl      1 run SIM_FAULT=nocpl RUN_US=3000 "$@"
+job hm-fault-bme        1 run SIM_FAULT=bme "$@"
 # openCologne-PCIE's endpoint RTL behind the hard macro (EP=ocp), from the
 # checkout beside this one (or OCP_DIR)
 if [ -f "${OCP_DIR:-$HERE/../../opencologne-pcie}/2.rtl/pcie_top.filelist" ]; then

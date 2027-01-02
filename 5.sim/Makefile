@@ -130,7 +130,9 @@ endif
 # SIM_SPEED_TEST=1 (SIM_GEN=2): the endpoint then changes the link down to
 # Gen1 and back up (a Gen1 RC keeps it at Gen1).
 # SIM_FAULT: the endpoint misbehaves, for the RC firmware's error paths:
-# crs, nocpl, late or linkdown (usercode/VUserMain1.cpp).
+# crs, nocpl, late, linkdown or bme (usercode/VUserMain1.cpp). bme (RC=hm):
+# the endpoint reads the RC, whose Bus Master Enable is clear; the run
+# fails unless the hard macro answers with its own UR Completion.
 SIM_LANES         ?= 1
 PHY               ?= none
 SIM_GEN           ?= $(if $(filter 4,$(SIM_LANES)),1,2)
@@ -189,8 +191,8 @@ endif
 ifeq ($(filter 0 1,$(SIM_SPEED_TEST)),)
   $(error SIM_SPEED_TEST must be 0 or 1 (got "$(SIM_SPEED_TEST)"))
 endif
-ifeq ($(filter none crs nocpl late linkdown,$(SIM_FAULT)),)
-  $(error SIM_FAULT must be none, crs, nocpl, late or linkdown (got "$(SIM_FAULT)"))
+ifeq ($(filter none crs nocpl late linkdown bme,$(SIM_FAULT)),)
+  $(error SIM_FAULT must be none, crs, nocpl, late, linkdown or bme (got "$(SIM_FAULT)"))
 endif
 ifeq ($(SIM_SPEED_TEST)$(filter none,$(SIM_FAULT)),1)
   $(error SIM_SPEED_TEST=1 and SIM_FAULT go one at a time)
@@ -211,6 +213,9 @@ ifneq ($(filter core hm,$(PHY)),)
 endif
 ifeq ($(IFACE)$(RC),serialhm)
   $(error IFACE=serial needs RC=model)
+endif
+ifeq ($(RC)$(SIM_FAULT),modelbme)
+  $(error SIM_FAULT=bme tests the hard macro's UR: RC=hm only)
 endif
 ifeq ($(RC)$(SIM_FAULT),modellinkdown)
   $(error SIM_FAULT=linkdown with RC=model: not modelled, the model would retrain forever)
@@ -537,7 +542,7 @@ ifeq ($(VARIANT)$(SIM_LANES),switched4)
   $(error VARIANT=switched is x1 only, as the board)
 endif
 # pcie_switch.cpp answers every request there, so the endpoint's config-space faults cannot act
-ifeq ($(VARIANT)$(if $(filter crs nocpl linkdown,$(SIM_FAULT)),1),switched1)
+ifeq ($(VARIANT)$(if $(filter crs nocpl linkdown bme,$(SIM_FAULT)),1),switched1)
   $(error SIM_FAULT=$(SIM_FAULT) needs VARIANT=direct: the switch model answers the requests it acts on)
 endif
 ifeq ($(HM_PROBE),1)
@@ -816,7 +821,7 @@ sim: sysverilog $(addprefix $(RUN_DIR)/,$(RUN_FILES))
 DUMP_TAG = $(if $(filter rtl,$(CPU)),$(filter-out $(CORE_DEF),$(CORE)),$(CPU))$(if $(filter 1,$(SIM_SPEED_TEST)),.speed)$(if $(filter-out none,$(SIM_FAULT)),.fault-$(SIM_FAULT))$(if $(filter 1,$(A7RC)),.a7rc)$(if $(filter-out 1,$(SEED)),.seed$(SEED))
 DUMP_FST = tb.x$(SIM_LANES)g$(SIM_GEN).$(if $(filter model,$(RC)),model$(if $(filter serial,$(IFACE)),.serial)$(if $(filter-out none,$(PHY)),.phy-$(PHY)),$(VARIANT))$(if $(filter 1,$(SIM_LANE_REVERSE)),.rev)$(if $(DUMP_TAG),.$(patsubst .%,%,$(DUMP_TAG))).fst
 run: sysverilog $(addprefix $(RUN_DIR)/,$(RUN_FILES))
-	@cd $(RUN_DIR) || exit 1; rm -f xsim.log; A7RC_SEED=$(SEED) $(SIM_RUN); rc=$$?; $(if $(filter xsim,$(SIM)),grep -q '^Fatal:' xsim.log && rc=1;) \
+	@cd $(RUN_DIR) || exit 1; rm -f xsim.log; A7RC_SEED=$(SEED) $(SIM_RUN); rc=$$?; $(if $(filter xsim,$(SIM)),grep -q '^Fatal:' xsim.log && rc=1; $(if $(filter bme,$(SIM_FAULT)),grep -q '===> EP fault: UR Completion' xsim.log || rc=1;)) \
 	$(if $(findstring DUMP_VCD,$(USRSIMOPTS)),bash $(CURDIR)/tools/vcd2fst.sh tb.vcd $(DUMP_FST);) exit $$rc
 
 # The tester over seeds 1 to SEEDS, each in obj/regress/<seed>/ with its own
@@ -897,7 +902,7 @@ help:
 	@$(info $(SPC) $(SPC) SIM_LANE_REVERSE: 1 with SIM_LANES=4: the lanes wired reversed (default 0))
 	@$(info $(SPC) $(SPC) SIM_LANE_REV: none, ep, rc or both: the port that may reverse its lanes; rc and both need RC=model (default ep))
 	@$(info $(SPC) $(SPC) SIM_SPEED_TEST: 1 with SIM_GEN=2: the endpoint then changes the link to Gen1 and back to Gen2 (default 0))
-	@$(info $(SPC) $(SPC) SIM_FAULT:    crs, nocpl, late or linkdown: the endpoint misbehaves, for the firmware's error paths (default none))
+	@$(info $(SPC) $(SPC) SIM_FAULT:    crs, nocpl, late, linkdown or bme: the endpoint misbehaves, for the error paths (default none))
 	@$(info $(SPC) $(SPC) RUN_US:       time limit in microseconds; a run ends 10 us after the firmware result (default $(RUN_US)))
 	@$(info $(SPC) $(SPC) RUN_DIR:      where the build runs, its obj/, snapshot and logs; runs in different RUN_DIRs can go side by side; command line only (default here))
 	@$(info $(SPC) $(SPC) VIP_DIR:      the folder make vip prints: that VIP as it is, not checked or rebuilt (default: built from VIP_BUILD=obj/vip, rebuilt when a source changes))
