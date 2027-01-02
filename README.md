@@ -160,6 +160,9 @@ Details: [RTL README](2.rtl/README.md#systemverilog-interfaces). Per design: [co
 - [Xilinx UG477 - 7Series Integrated Block PCIe](https://docs.xilinx.com/v/u/en-US/ug477_7Series_IntBlock_PCIe)
 - [Xilinx DS821 - 7series_PCIE Datasheet](https://docs.xilinx.com/v/u/en-US/ds821_7series_pcie)
 - [Xapp1052 - BusMaster DMA for EP](https://docs.xilinx.com/v/u/en-US/xapp1052)
+- [Xilinx DS180 - 7 Series FPGAs Overview](https://docs.amd.com/v/u/en-US/ds180_7Series_Overview)
+- [Xilinx DS181 - Artix-7 Data Sheet: DC and AC Switching Characteristics](https://docs.amd.com/v/u/en-US/ds181_Artix_7_Data_Sheet)
+- [Xilinx XMP101 - 7 Series Product Selection Guide](https://docs.amd.com/v/u/en-US/7-series-product-selection-guide)
 
 --------------------
 
