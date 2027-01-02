@@ -273,6 +273,9 @@ module cgator_controller
         end
 
         ST_WAIT_CPL: begin
+          // UR or CA ends a step too: an empty slot answers UR, and the sequence
+          // goes on to the next port. failed_config only if no step got SC, so a
+          // failed step shows in the PIO test, not here
           if (cpl_sc || ctl_skip_cpl || cpl_ur || cpl_ca) begin
                         if (cpl_sc) begin
                 config_success_any <= #TCQ 1'b1;

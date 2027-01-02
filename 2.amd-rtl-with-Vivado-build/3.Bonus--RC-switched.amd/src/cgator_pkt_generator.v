@@ -86,6 +86,9 @@ module cgator_pkt_generator
   #(
     parameter        TCQ          = 1,
     parameter [15:0] REQUESTER_ID = 16'h10EE,
+    // the Root Port's secondary bus: Type 0 there, Type 1 beyond. 1 with the
+    // switch right at the Root Port; another topology sets it with the ROM
+    parameter [7:0]  RP_SECONDARY_BUS = 8'd1,
     parameter C_DATA_WIDTH        = 64,
     parameter KEEP_WIDTH          = C_DATA_WIDTH / 8 )
   (
@@ -133,7 +136,7 @@ module cgator_pkt_generator
   generate
     if (C_DATA_WIDTH == 64) begin : width_64
       wire [4:0] cfg_type_code;
-      assign cfg_type_code = (pkt_bus_num > 8'd1) ? 5'b00101 : 5'b00100;
+      assign cfg_type_code = (pkt_bus_num > RP_SECONDARY_BUS) ? 5'b00101 : 5'b00100;
       // ----------------------------
       
       always @(posedge user_clk) begin
@@ -276,7 +279,7 @@ module cgator_pkt_generator
       end 
     end else begin : width_128
       wire [4:0] cfg_type_code;
-      assign cfg_type_code = (pkt_bus_num > 8'd1) ? 5'b00101 : 5'b00100;
+      assign cfg_type_code = (pkt_bus_num > RP_SECONDARY_BUS) ? 5'b00101 : 5'b00100;
       
       always @(posedge user_clk) begin
         if (reset) begin

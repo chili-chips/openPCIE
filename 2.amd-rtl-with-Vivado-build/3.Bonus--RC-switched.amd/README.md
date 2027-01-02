@@ -23,6 +23,10 @@ In a switched environment, the switch introduces multiple virtual PCI-to-PCI bri
 
 Instead of assuming the target is always Bus 1, the Controller now extracts the exact Bus and Device number for every single transaction directly from the configuration ROM and passes it to the Packet Generator. This also allows the hardware to automatically differentiate between **Type 0** (local) and **Type 1** (cross-bridge) Configuration TLPs.
 
+Type 0 goes to the Root Port's secondary bus, Type 1 to any bus above it. That bus is the parameter `RP_SECONDARY_BUS` of `cgator_pkt_generator.v`: 1 here, with the switch right at the Root Port. Another topology sets it to match its ROM.
+
+A step ends on any Completion: SC, UR or CA. An empty slot answers UR, and the sequence goes on to the next port. `failed_config` is set only when no step got SC, so a failed step shows up in the PIO test, not in the configuration result. The PIO test (`BAR_A_BASE` 0x1020_0000 in `RC_switched_amd.v`) checks only the endpoint on bus 5, behind the switch's device 5.
+
 ### 2. Configuration ROM Updates (`cgator_cfg_rom.data`)
 Because the routing is now dynamic, the binary format of the configuration ROM had to be updated. The upper bits of the header line (previously unused) now strictly define the `[Bus 8-bit]` and `[Device 5-bit]` target for that specific transaction.
 

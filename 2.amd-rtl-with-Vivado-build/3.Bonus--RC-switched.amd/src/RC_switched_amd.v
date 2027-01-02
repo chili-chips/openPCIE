@@ -401,7 +401,8 @@ module RC_switched_amd
   pio_master #(
     .TCQ            (TCQ),
 
-    // BAR A: 2 MB, 64-bit Memory BAR using BAR0-1
+    // BAR A: an EP's BAR0, a 32-bit Memory BAR (2 KB in 1.EP.amd). 0x1020_0000
+    // is the window of the switch's device 5: only its endpoint, on bus 5, is tested
     .BAR_A_ENABLED  (1),
     .BAR_A_64BIT    (0),
     .BAR_A_IO       (0),

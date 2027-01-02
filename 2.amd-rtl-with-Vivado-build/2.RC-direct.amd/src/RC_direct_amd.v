@@ -394,7 +394,7 @@ module RC_direct_amd
   pio_master #(
     .TCQ            (TCQ),
 
-    // BAR A: 2 MB, 64-bit Memory BAR using BAR0-1
+    // BAR A: the EP's BAR0, a 32-bit Memory BAR (2 KB in 1.EP.amd)
     .BAR_A_ENABLED  (1),
     .BAR_A_64BIT    (0),
     .BAR_A_IO       (0),
